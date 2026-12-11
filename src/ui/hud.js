@@ -1,0 +1,547 @@
+import * as THREE from 'three';
+import { LANDMARKS, ROADS, CLEARING_ZONES } from '../data/townLayout.js';
+import { getLandmarkBaseHeight } from '../world/terrain.js';
+
+const MAP_EXTENT = 240; // Shows [-240..+240]m on minimap & blueprint
+
+function worldToCanvas(x, z, size) {
+  const u = (x + MAP_EXTENT) / (MAP_EXTENT * 2);
+  const v = (z + MAP_EXTENT) / (MAP_EXTENT * 2);
+  return [u * size, v * size];
+}
+
+/**
+ * Pre-renders the static FROM Town vector base map ONCE to an offscreen canvas
+ * so per-frame HUD updates only do 1 fast drawImage blit + 1 player marker (50x faster on mobile!).
+ */
+function createStaticMapLayer(size, detailed = false) {
+  const off = document.createElement('canvas');
+  off.width = size;
+  off.height = size;
+  const ctx = off.getContext('2d');
+
+  // Forest dark background
+  ctx.fillStyle = '#18211b';
+  ctx.fillRect(0, 0, size, size);
+
+  if (detailed) {
+    ctx.strokeStyle = 'rgba(212, 178, 89, 0.08)';
+    ctx.lineWidth = 1;
+    const step = size / 12;
+    for (let i = 1; i < 12; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * step, 0);
+      ctx.lineTo(i * step, size);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i * step);
+      ctx.lineTo(size, i * step);
+      ctx.stroke();
+    }
+  }
+
+  // Open Town Clearings
+  ctx.fillStyle = '#33402e';
+  for (const c of CLEARING_ZONES) {
+    const [cx, cy] = worldToCanvas(c.x, c.z, size);
+    const rx = (c.rx / (MAP_EXTENT * 2)) * size;
+    const ry = (c.rz / (MAP_EXTENT * 2)) * size;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Road Splines
+  for (const road of ROADS) {
+    ctx.beginPath();
+    road.points.forEach(([x, z], idx) => {
+      const [px, py] = worldToCanvas(x, z, size);
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (road.type === 'highway') {
+      ctx.strokeStyle = '#9aa09a';
+      ctx.lineWidth = detailed ? 5.5 : 2.6;
+    } else if (road.type === 'asphalt') {
+      ctx.strokeStyle = '#8b918c';
+      ctx.lineWidth = detailed ? 4.4 : 2.1;
+    } else if (road.type === 'gravel') {
+      ctx.strokeStyle = '#8d8169';
+      ctx.lineWidth = detailed ? 3.2 : 1.5;
+    } else {
+      ctx.strokeStyle = 'rgba(145, 134, 108, 0.65)';
+      ctx.lineWidth = detailed ? 2.0 : 1.0;
+    }
+    ctx.stroke();
+  }
+
+  // Landmark Footprints & Labels
+  for (const lm of LANDMARKS) {
+    const [px, py] = worldToCanvas(lm.x, lm.z, size);
+    const w = Math.max(detailed ? 7 : 3, (lm.width / (MAP_EXTENT * 2)) * size);
+    const d = Math.max(detailed ? 6 : 3, (lm.depth / (MAP_EXTENT * 2)) * size);
+
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(-(lm.rotY || 0));
+    if (lm.kind === 'motel_pool') {
+      ctx.fillStyle = '#4f9aa6';
+    } else if (lm.category === 'Mystery') {
+      ctx.fillStyle = '#d9694f';
+    } else if (lm.id === 'colony_house' || lm.id === 'diner' || lm.id === 'post_office') {
+      ctx.fillStyle = '#d4b259';
+    } else {
+      ctx.fillStyle = '#b95848';
+    }
+    ctx.fillRect(-w * 0.5, -d * 0.5, w, d);
+    ctx.restore();
+
+    if (detailed) {
+      ctx.font = '600 10px Inter, sans-serif';
+      ctx.fillStyle = '#efeadd';
+      ctx.textAlign = 'center';
+      ctx.fillText(lm.name.split(' (')[0], px, py - d * 0.5 - 5);
+    }
+  }
+
+  ctx.fillStyle = 'rgba(240, 207, 120, 0.85)';
+  ctx.font = `700 ${detailed ? 13 : 10}px sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.fillText('N ▲', 8, detailed ? 20 : 14);
+
+  return off;
+}
+
+function drawTownMapFromCache(ctx, cacheCanvas, size, playerPos, headingDeg, detailed = false) {
+  ctx.drawImage(cacheCanvas, 0, 0);
+
+  const [plx, ply] = worldToCanvas(playerPos.x, playerPos.z, size);
+  const rad = ((headingDeg - 90) * Math.PI) / 180;
+
+  ctx.save();
+  ctx.translate(plx, ply);
+  ctx.rotate(rad);
+  ctx.fillStyle = 'rgba(240, 207, 120, 0.25)';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.arc(0, 0, detailed ? 26 : 16, -0.45, 0.45);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#f0cf78';
+  ctx.beginPath();
+  ctx.arc(0, 0, detailed ? 5 : 3.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#090d0c';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+export async function toggleFullscreenMode() {
+  const doc = document;
+  const el = doc.documentElement;
+  const isFs = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement);
+
+  if (!isFs) {
+    if (el.requestFullscreen) {
+      await el.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+    } else if (el.webkitRequestFullscreen) {
+      el.webkitRequestFullscreen();
+    } else {
+      // iOS iPhone Safari fallback: toggle clean immersive viewport mode
+      doc.body.classList.toggle('ios-immersive');
+      window.scrollTo(0, 1);
+    }
+    // Attempt optional landscape lock on mobile fullscreen if browser permits
+    try {
+      await screen.orientation?.lock?.('landscape');
+    } catch (_) {
+      // Portrait / unlocked still works seamlessly
+    }
+  } else {
+    if (doc.exitFullscreen) {
+      await doc.exitFullscreen().catch(() => {});
+    } else if (doc.webkitExitFullscreen) {
+      doc.webkitExitFullscreen();
+    }
+    doc.body.classList.remove('ios-immersive');
+  }
+  window.dispatchEvent(new Event('resize'));
+}
+
+export class TownHUD {
+  constructor({ controller, atmosphere, soundscape, onQualityChange }) {
+    this.controller = controller;
+    this.atmosphere = atmosphere;
+    this.soundscape = soundscape;
+    this.onQualityChange = onQualityChange;
+
+    this.hudTop = document.getElementById('hud-top');
+    this.hudToolbar = document.getElementById('hud-toolbar');
+    this.zoneNameEl = document.getElementById('zone-name');
+    this.zoneCoordsEl = document.getElementById('zone-coords');
+    this.compassEl = document.getElementById('compass-strip');
+    this.fpsEl = document.getElementById('fps-chip');
+    this.minimapCanvas = document.getElementById('minimap-canvas');
+    this.minimapCtx = this.minimapCanvas.getContext('2d');
+    this.fullmapCanvas = document.getElementById('fullmap-canvas');
+    this.fullmapCtx = this.fullmapCanvas.getContext('2d');
+    this.mapModal = document.getElementById('map-modal');
+    this.pinsLayer = document.getElementById('pins-layer');
+
+    const isTouch =
+      'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 820;
+
+    // Default floating 3D DOM pins OFF on mobile for cleaner view & zero DOM layout cost (1-tap to enable!)
+    this.showPins = !isTouch;
+    this.mapOpen = false;
+    this.qualityIndex = 0; // 0: HD Auto, 1: Ultra, 2: Turbo FPS
+    this.qualityLabels = ['HD Auto', 'Ultra', 'Turbo FPS'];
+
+    this.fpsFrames = 0;
+    this.fpsAccum = 0;
+    this.hudThrottle = 0;
+
+    // Pre-cache static base maps once!
+    this.minimapCache = createStaticMapLayer(this.minimapCanvas.width, false);
+    this.fullmapCache = createStaticMapLayer(this.fullmapCanvas.width, true);
+
+    // Pre-create floating 3D landmark pin elements
+    this.pinItems = LANDMARKS.map((lm) => {
+      const el = document.createElement('div');
+      el.className = 'world-pin';
+      el.innerHTML = `${lm.name.split(' (')[0]}<span class="pin-dist"></span>`;
+      this.pinsLayer.appendChild(el);
+      return {
+        lm,
+        el,
+        distEl: el.querySelector('.pin-dist'),
+        worldPos: new THREE.Vector3(lm.x, getLandmarkBaseHeight(lm.id) + 11.5, lm.z),
+      };
+    });
+
+    this._projVec = new THREE.Vector3();
+    this.pinsLayer.style.display = this.showPins ? 'block' : 'none';
+    this._bindUI();
+    this._populateLandmarkList();
+  }
+
+  show() {
+    this.hudTop.classList.remove('hud-hidden');
+    this.hudToolbar.classList.remove('hud-hidden');
+  }
+
+  toggleMap(force) {
+    this.mapOpen = typeof force === 'boolean' ? force : !this.mapOpen;
+    this.mapModal.classList.toggle('modal-hidden', !this.mapOpen);
+    this.controller.setModalOpen(this.mapOpen);
+    if (this.mapOpen) {
+      drawTownMapFromCache(
+        this.fullmapCtx,
+        this.fullmapCache,
+        this.fullmapCanvas.width,
+        this.controller.pos,
+        this.controller.getHeadingDegrees(),
+        true
+      );
+    }
+  }
+
+  _bindUI() {
+    // Camera mode buttons
+    document.querySelectorAll('[data-cam]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.controller.setMode(btn.dataset.cam);
+      });
+    });
+
+    this.controller.onModeChange = (mode) => {
+      document.querySelectorAll('[data-cam]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.cam === mode);
+      });
+    };
+
+    // Time-of-day buttons
+    document.querySelectorAll('[data-time]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.time;
+        this.atmosphere.setTimeMode(mode);
+        document.querySelectorAll('[data-time]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.time === mode);
+        });
+        // Auto-assist flashlight when entering Night mode
+        if (mode === 'night' && !this.controller.flashlightOn) {
+          this.controller.toggleFlashlight(true);
+        }
+      });
+    });
+
+    // 1st / 3rd Person View toggle (Desktop toolbar + Mobile FAB)
+    const viewBtn = document.getElementById('btn-view');
+    const touchViewBtn = document.getElementById('touch-view');
+    const syncViewButtons = (persp) => {
+      const isThird = persp === 'third';
+      if (viewBtn) {
+        viewBtn.textContent = isThird ? '3rd View' : '1st View';
+        viewBtn.classList.toggle('active', isThird);
+      }
+      if (touchViewBtn) {
+        touchViewBtn.textContent = isThird ? '3RD' : '1ST';
+        touchViewBtn.classList.toggle('active', isThird);
+      }
+    };
+    viewBtn?.addEventListener('click', () => this.controller.togglePerspective());
+    if (touchViewBtn) {
+      let lastViewTouch = 0;
+      touchViewBtn.addEventListener(
+        'touchstart',
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          lastViewTouch = performance.now();
+          this.controller.togglePerspective();
+        },
+        { passive: false }
+      );
+      touchViewBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (performance.now() - lastViewTouch < 450) return;
+        this.controller.togglePerspective();
+      });
+    }
+    this.controller.onPerspectiveChange = syncViewButtons;
+    syncViewButtons(this.controller.viewPerspective);
+
+    // Flashlight button
+    const lightBtn = document.getElementById('btn-flashlight');
+    lightBtn.addEventListener('click', () => this.controller.toggleFlashlight());
+    this.controller.onFlashlightChange = (on) => {
+      lightBtn.classList.toggle('active', on);
+      document.getElementById('touch-light')?.classList.toggle('active', on);
+    };
+
+    // Floating 3D Landmark Pins toggle
+    const pinsBtn = document.getElementById('btn-labels');
+    pinsBtn.classList.toggle('active', this.showPins);
+    pinsBtn.addEventListener('click', () => {
+      this.showPins = !this.showPins;
+      pinsBtn.classList.toggle('active', this.showPins);
+      this.pinsLayer.style.display = this.showPins ? 'block' : 'none';
+    });
+
+    // Fullscreen buttons (Top HUD pill + Bottom Toolbar button + 'G' shortcut)
+    const fsTopBtn = document.getElementById('btn-fullscreen-top');
+    const fsToolBtn = document.getElementById('btn-fullscreen');
+    const syncFsButtons = () => {
+      const active = Boolean(
+        document.fullscreenElement ||
+          document.webkitFullscreenElement ||
+          document.body.classList.contains('ios-immersive')
+      );
+      if (fsTopBtn) {
+        fsTopBtn.textContent = active ? '⛶ EXIT FULL' : '⛶ FULLSCREEN';
+        fsTopBtn.classList.toggle('active', active);
+      }
+      if (fsToolBtn) {
+        fsToolBtn.textContent = active ? '⛶ Exit' : '⛶ Full';
+        fsToolBtn.classList.toggle('active', active);
+      }
+    };
+    fsTopBtn?.addEventListener('click', async () => {
+      await toggleFullscreenMode();
+      syncFsButtons();
+    });
+    fsToolBtn?.addEventListener('click', async () => {
+      await toggleFullscreenMode();
+      syncFsButtons();
+    });
+    document.addEventListener('fullscreenchange', syncFsButtons);
+    document.addEventListener('webkitfullscreenchange', syncFsButtons);
+    window.addEventListener('keydown', async (e) => {
+      if (e.code === 'KeyG' && !this.mapOpen) {
+        await toggleFullscreenMode();
+        syncFsButtons();
+      }
+    });
+
+    // Quality toggle
+    const qualBtn = document.getElementById('btn-quality');
+    qualBtn.addEventListener('click', () => {
+      this.qualityIndex = (this.qualityIndex + 1) % this.qualityLabels.length;
+      qualBtn.textContent = this.qualityLabels[this.qualityIndex];
+      if (this.onQualityChange) {
+        const mode = this.qualityIndex === 0 ? 'auto' : this.qualityIndex === 1 ? 'high' : 'low';
+        this.onQualityChange(mode);
+      }
+    });
+
+    // Ambient Audio button
+    const audioBtn = document.getElementById('btn-audio');
+    audioBtn.addEventListener('click', () => {
+      const on = this.soundscape.toggle();
+      audioBtn.textContent = on ? 'Sound: On' : 'Sound: Off';
+      audioBtn.classList.toggle('active', on);
+    });
+
+    // Minimap & Modal triggers
+    document.getElementById('minimap-btn').addEventListener('click', () => this.toggleMap(true));
+    document.getElementById('close-map-btn').addEventListener('click', () => this.toggleMap(false));
+    document.getElementById('map-backdrop').addEventListener('click', () => this.toggleMap(false));
+    this.controller.onToggleMap = () => this.toggleMap();
+
+    // Click anywhere on Full Blueprint Canvas to fast-travel to nearest landmark or exact spot
+    this.fullmapCanvas.addEventListener('click', (e) => {
+      const rect = this.fullmapCanvas.getBoundingClientRect();
+      const u = (e.clientX - rect.left) / rect.width;
+      const v = (e.clientY - rect.top) / rect.height;
+      const wx = u * MAP_EXTENT * 2 - MAP_EXTENT;
+      const wz = v * MAP_EXTENT * 2 - MAP_EXTENT;
+
+      // Snap to landmark if clicked close to one
+      let snapped = null;
+      for (const lm of LANDMARKS) {
+        if (Math.hypot(lm.x - wx, lm.z - wz) < 16) {
+          snapped = lm;
+          break;
+        }
+      }
+
+      if (snapped && snapped.teleport) {
+        const tp = snapped.teleport;
+        const faceYaw = Math.atan2(-(snapped.x - tp.x), -(snapped.z - tp.z));
+        this.controller.teleportTo(tp.x, tp.z, faceYaw);
+      } else {
+        this.controller.teleportTo(wx, wz, 0);
+      }
+      this.toggleMap(false);
+    });
+  }
+
+  _populateLandmarkList() {
+    const list = document.getElementById('landmark-list');
+    for (const lm of LANDMARKS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'landmark-item';
+      btn.innerHTML = `<span>${lm.name}</span><span class="lm-cat">${lm.category}</span>`;
+      btn.addEventListener('click', () => {
+        const tp = lm.teleport || { x: lm.x, z: lm.z + 12 };
+        const faceYaw = Math.atan2(-(lm.x - tp.x), -(lm.z - tp.z));
+        this.controller.teleportTo(tp.x, tp.z, faceYaw);
+        this.toggleMap(false);
+      });
+      list.appendChild(btn);
+    }
+  }
+
+  update(dt, camera) {
+    // FPS counter
+    this.fpsFrames++;
+    this.fpsAccum += dt;
+    if (this.fpsAccum >= 0.5) {
+      const fps = Math.round(this.fpsFrames / this.fpsAccum);
+      this.fpsEl.textContent = `${fps} FPS`;
+      this.fpsFrames = 0;
+      this.fpsAccum = 0;
+    }
+
+    const pos = this.controller.mode === 'aerial' ? this.controller.aerialTarget : this.controller.pos;
+
+    // Throttle DOM text & Canvas2D minimap blits to ~18 Hz (huge mobile CPU/GPU sync win!)
+    this.hudThrottle += dt;
+    if (this.hudThrottle >= 0.055) {
+      this.hudThrottle = 0;
+
+      // Nearest landmark zone detection
+      let nearest = null;
+      let minD = Infinity;
+      for (const lm of LANDMARKS) {
+        const d = Math.hypot(pos.x - lm.x, pos.z - lm.z);
+        if (d < minD) {
+          minD = d;
+          nearest = lm;
+        }
+      }
+
+      if (nearest && minD < 34) {
+        this.zoneNameEl.textContent = nearest.name;
+      } else if (pos.z < -60) {
+        this.zoneNameEl.textContent = 'Fennerty Crescent · Colony Hill';
+      } else if (pos.z > 32 && pos.z < 115 && Math.abs(pos.x) < 115) {
+        this.zoneNameEl.textContent = 'Burnett Drive · Main Street';
+      } else if (Math.hypot(pos.x, pos.z) > 170) {
+        this.zoneNameEl.textContent = 'Surrounding Forest Rim';
+      } else {
+        this.zoneNameEl.textContent = 'Central Town Meadow';
+      }
+
+      this.zoneCoordsEl.textContent = `X ${Math.round(pos.x)} · Y ${Math.round(
+        camera.position.y
+      )} · Z ${Math.round(pos.z)}`;
+
+      const deg = this.controller.getHeadingDegrees();
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      const idx = Math.round(deg / 45) % 8;
+      const prev = dirs[(idx + 7) % 8];
+      const next = dirs[(idx + 1) % 8];
+      this.compassEl.textContent = `${prev} · · · ${dirs[idx]} ${String(Math.round(deg)).padStart(
+        3,
+        '0'
+      )}° · · · ${next}`;
+
+      // Fast cached minimap blit
+      drawTownMapFromCache(
+        this.minimapCtx,
+        this.minimapCache,
+        this.minimapCanvas.width,
+        pos,
+        deg,
+        false
+      );
+      if (this.mapOpen) {
+        drawTownMapFromCache(
+          this.fullmapCtx,
+          this.fullmapCache,
+          this.fullmapCanvas.width,
+          pos,
+          deg,
+          true
+        );
+      }
+    }
+
+    // Update 3D floating landmark pins
+    if (this.showPins) {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const maxDist = this.controller.mode === 'walk' ? 165 : 440;
+
+      for (let i = 0; i < this.pinItems.length; i++) {
+        const item = this.pinItems[i];
+        const dist = camera.position.distanceTo(item.worldPos);
+        if (dist > maxDist || dist < 6) {
+          item.el.style.display = 'none';
+          continue;
+        }
+        this._projVec.copy(item.worldPos).project(camera);
+        if (this._projVec.z > 1) {
+          item.el.style.display = 'none';
+          continue;
+        }
+        const sx = (this._projVec.x * 0.5 + 0.5) * w;
+        const sy = (-this._projVec.y * 0.5 + 0.5) * h;
+        if (sx < -40 || sx > w + 40 || sy < 40 || sy > h - 60) {
+          item.el.style.display = 'none';
+          continue;
+        }
+        item.el.style.display = 'block';
+        item.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        item.el.style.opacity = Math.max(0.28, 1 - dist / maxDist).toFixed(2);
+        item.distEl.textContent = `${Math.round(dist)}m`;
+      }
+    }
+  }
+}

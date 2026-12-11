@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b0e0d" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>FROM — Layer 1: The Town</title>
+    <link rel="stylesheet" href="/src/styles/main.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Subtle vignette overlay -->
+      <div id="vignette"></div>
+
+      <!-- Loading / Entry Screen -->
+      <div id="loading-screen">
+        <div class="opening-bg-art" aria-hidden="true"></div>
+        <div class="opening-fog opening-fog-1" aria-hidden="true"></div>
+        <div class="opening-fog opening-fog-2" aria-hidden="true"></div>
+        <div class="opening-neon-glow" aria-hidden="true"></div>
+        <div class="opening-embers" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <div class="opening-scrim" aria-hidden="true"></div>
+
+        <div class="opening-shell">
+          <div class="opening-eyebrow">
+            <span class="eyebrow-dot"></span>
+            <span>BEAVER BANK VALLEY · NOVA SCOTIA</span>
+          </div>
+
+          <div class="loading-card">
+            <div class="card-top-row">
+              <div class="talisman-badge" aria-hidden="true">
+                <svg viewBox="0 0 48 64" width="38" height="50" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M24 3C13 3 6 13 6 29C6 46 13 60 24 61C35 60 42 46 42 29C42 13 35 3 24 3Z" stroke="currentColor" stroke-width="2" fill="rgba(22,30,36,0.65)"/>
+                  <circle cx="24" cy="18" r="4.2" stroke="currentColor" stroke-width="1.6"/>
+                  <path d="M24 10V12M24 24V51M17 28L24 23L31 28M16 37L24 32L32 37M18 46L24 42L30 46" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+              <div class="title-block">
+                <h1 class="brand-title">FROM</h1>
+                <p class="brand-subtitle">THE TOWN · INTERACTIVE WORLD</p>
+              </div>
+            </div>
+
+            <p class="brand-desc">
+              Once the sun sets, hang the talisman and stay inside. Explore the Diner, Colony House, Church Basement &amp; surrounding valley.
+            </p>
+
+            <div class="loading-progress-wrap">
+              <div class="loading-bar-track">
+                <div id="loading-bar-fill"></div>
+              </div>
+              <div id="loading-status">Sculpting Beaver Bank valley…</div>
+            </div>
+
+            <div class="opening-actions">
+              <button id="enter-btn" class="primary-btn hidden" type="button">
+                <span>Enter The Town</span>
+                <span class="btn-arrow" aria-hidden="true">→</span>
+              </button>
+              <button id="enter-fs-btn" class="secondary-fs-btn hidden" type="button">
+                ⛶ Fullscreen
+              </button>
+            </div>
+
+            <div class="device-hint" id="device-hint"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top HUD Bar -->
+      <header id="hud-top" class="hud-hidden">
+        <div class="hud-left-stack">
+          <div class="layer-pill">
+            <span class="dot-live"></span>
+            <span class="layer-title">FROM · LAYER 1</span>
+            <span class="fps-chip" id="fps-chip">-- FPS</span>
+          </div>
+          <div class="zone-card">
+            <div class="zone-label">CURRENT LOCATION</div>
+            <div class="zone-name" id="zone-name">Main Street · Diner</div>
+            <div class="zone-coords" id="zone-coords">X 0 · Y 0 · Z 0</div>
+          </div>
+        </div>
+
+        <div class="hud-center-compass" aria-label="Compass">
+          <div id="compass-strip"></div>
+          <div class="compass-caret"></div>
+        </div>
+
+        <div class="hud-right-stack">
+          <button
+            id="btn-fullscreen-top"
+            class="fs-top-pill"
+            type="button"
+            title="Toggle Fullscreen"
+          >
+            ⛶ FULLSCREEN
+          </button>
+          <button
+            id="minimap-btn"
+            class="minimap-shell"
+            type="button"
+            title="Open Full Town Map (M)"
+          >
+            <canvas id="minimap-canvas" width="164" height="164"></canvas>
+            <span class="minimap-caption">MAP [M]</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Top-Left / Bottom Control Toolbar -->
+      <nav id="hud-toolbar" class="hud-hidden" aria-label="World Controls">
+        <div class="tool-group" role="group" aria-label="Camera Mode">
+          <button class="tool-btn active" data-cam="walk" type="button">Walk</button>
+          <button class="tool-btn" data-cam="drone" type="button">Drone</button>
+          <button class="tool-btn" data-cam="aerial" type="button">Aerial Map</button>
+        </div>
+
+        <div class="tool-group" role="group" aria-label="Atmosphere Time">
+          <button class="tool-btn active" data-time="day" type="button">Mist Day</button>
+          <button class="tool-btn" data-time="dusk" type="button">Dusk</button>
+          <button class="tool-btn" data-time="night" type="button">Night</button>
+        </div>
+
+        <div class="tool-group" role="group" aria-label="Utilities">
+          <button class="tool-btn active" id="btn-view" type="button" title="Toggle 3rd / 1st Person View (V)">
+            3rd View
+          </button>
+          <button class="tool-btn" id="btn-fullscreen" type="button" title="Toggle Fullscreen">
+            ⛶ Full
+          </button>
+          <button class="tool-btn" id="btn-flashlight" type="button" title="Flashlight (F)">
+            Light
+          </button>
+          <button class="tool-btn" id="btn-labels" type="button" title="Toggle 3D Landmark Pins">
+            Pins
+          </button>
+          <button class="tool-btn" id="btn-quality" type="button" title="Graphics Quality">
+            HD Auto
+          </button>
+          <button class="tool-btn" id="btn-audio" type="button" title="Ambient Audio">
+            Sound: Off
+          </button>
+        </div>
+      </nav>
+
+      <!-- 3D Landmark Floating Pins Container -->
+      <div id="pins-layer"></div>
+
+      <!-- Desktop Pointer-Lock Prompt / Crosshair -->
+      <div id="crosshair" class="hidden"></div>
+      <button id="interact-prompt" class="interact-prompt hidden" type="button">
+        <span id="interact-key" class="interact-key">E</span>
+        <span id="interact-text">Open Diner Front Door</span>
+      </button>
+      <div id="desktop-hint" class="hidden">
+        Click scene to look · WASD move · Shift sprint · F light · M map · 1/2/3 camera
+      </div>
+
+      <!-- Mobile Touch Controls (auto-shown on touch devices) -->
+      <div id="touch-controls" class="hidden">
+        <div id="joystick-zone">
+          <div id="joystick-base">
+            <div id="joystick-knob"></div>
+          </div>
+        </div>
+        <div id="touch-look-zone"></div>
+        <div id="touch-actions">
+          <button id="touch-view" class="touch-fab active" type="button">3RD</button>
+          <button id="touch-jump" class="touch-fab" type="button">JMP</button>
+          <button id="touch-sprint" class="touch-fab" type="button">RUN</button>
+          <button id="touch-up" class="touch-fab hidden" type="button">▲</button>
+          <button id="touch-down" class="touch-fab hidden" type="button">▼</button>
+          <button id="touch-light" class="touch-fab" type="button">☀</button>
+        </div>
+      </div>
+
+      <!-- Full Interactive Town Blueprint / Teleport Modal -->
+      <div id="map-modal" class="modal-hidden" role="dialog" aria-modal="true">
+        <div class="modal-backdrop" id="map-backdrop"></div>
+        <div class="modal-panel">
+          <div class="modal-header">
+            <div>
+              <h2>THE TOWN — LAYER 1 BLUEPRINT</h2>
+              <p>Click any landmark pin or list item to fast-travel</p>
+            </div>
+            <button id="close-map-btn" class="close-btn" type="button">✕</button>
+          </div>
+          <div class="modal-body">
+            <div class="blueprint-wrap">
+              <canvas id="fullmap-canvas" width="760" height="760"></canvas>
+            </div>
+            <aside class="landmark-sidebar">
+              <div class="sidebar-title">CANONICAL LANDMARKS</div>
+              <div id="landmark-list" class="landmark-list"></div>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
