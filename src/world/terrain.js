@@ -151,6 +151,13 @@ export function getTerrainHeight(x, z) {
     }
   }
 
+  // Carve organic natural lake basin for The Brundles Forest Lake (-14, -222)
+  const lakeD = Math.hypot((x - -14) / 25.5, (z - -222) / 18.0);
+  if (lakeD < 1.15) {
+    const basin = 1 - smoothstep(0.42, 1.08, lakeD);
+    h -= basin * 3.1;
+  }
+
   return h;
 }
 
@@ -188,9 +195,17 @@ export function buildTerrain(textures, quality = 'high') {
   // Cutout bounds for:
   // 1) Stone Church interior (-87, 51, walls 9.6m x 15.0m) -> prevents grass in underground basement
   // 2) Motel Pool basin (-15, 48, basin 12.8m x 6.6m) -> prevents grass in sunken pool & prevents deck dip!
+  // 3) Colony House interior (-44, -144, walls 22.0m x 13.6m) -> prevents grass in Colony House stone basement!
+  // 4) Clinic (Schoolhouse) rotated interior (108, -102, rotY=-1.35, 28m x 18m) -> prevents green grass in Clinic basement!
+  // 5) Monster Cave & Underground Tunnels (-112, 166, 34m x 28m) -> prevents green grass inside cavern!
   const cutouts = [
     { xMin: -91.6, xMax: -82.4, zMin: 43.7, zMax: 58.3 },
     { xMin: -21.3, xMax: -8.7, zMin: 44.8, zMax: 51.2 },
+    { xMin: -54.5, xMax: -33.5, zMin: -150.3, zMax: -137.7 },
+    { xMin: -128.5, xMax: -95.5, zMin: 152.5, zMax: 181.5 },
+  ];
+  const obbCutouts = [
+    { cx: 108, cz: -102, hx: 13.5, hz: 8.5, cos: Math.cos(-1.35), sin: Math.sin(-1.35) },
   ];
   const insideCutoutVert = new Uint8Array(pos.count);
 
@@ -218,6 +233,32 @@ export function buildTerrain(textures, quality = 'high') {
         else if (m === dRight) x = b.xMax;
         else if (m === dBack) z = b.zMin;
         else z = b.zMax;
+        pos.setX(i, x);
+        pos.setZ(i, z);
+        break;
+      }
+    }
+    for (let k = 0; k < obbCutouts.length; k++) {
+      const ob = obbCutouts[k];
+      const dx = x - ob.cx;
+      const dz = z - ob.cz;
+      const lx = dx * ob.cos - dz * ob.sin;
+      const lz = dx * ob.sin + dz * ob.cos;
+      if (Math.abs(lx) < ob.hx && Math.abs(lz) < ob.hz) {
+        insideCutoutVert[i] = cutouts.length + k + 1;
+        const dL = lx + ob.hx;
+        const dR = ob.hx - lx;
+        const dB = lz + ob.hz;
+        const dF = ob.hz - lz;
+        const m = Math.min(dL, dR, dB, dF);
+        let nlx = lx;
+        let nlz = lz;
+        if (m === dL) nlx = -ob.hx;
+        else if (m === dR) nlx = ob.hx;
+        else if (m === dB) nlz = -ob.hz;
+        else nlz = ob.hz;
+        x = ob.cx + nlx * ob.cos + nlz * ob.sin;
+        z = ob.cz - nlx * ob.sin + nlz * ob.cos;
         pos.setX(i, x);
         pos.setZ(i, z);
         break;
@@ -285,6 +326,19 @@ export function buildTerrain(textures, quality = 'high') {
       if (cx > box.xMin + 0.04 && cx < box.xMax - 0.04 && cz > box.zMin + 0.04 && cz < box.zMax - 0.04) {
         skip = true;
         break;
+      }
+    }
+    if (!skip) {
+      for (let k = 0; k < obbCutouts.length; k++) {
+        const ob = obbCutouts[k];
+        const dx = cx - ob.cx;
+        const dz = cz - ob.cz;
+        const lx = dx * ob.cos - dz * ob.sin;
+        const lz = dx * ob.sin + dz * ob.cos;
+        if (Math.abs(lx) < ob.hx - 0.04 && Math.abs(lz) < ob.hz - 0.04) {
+          skip = true;
+          break;
+        }
       }
     }
     if (skip) continue;

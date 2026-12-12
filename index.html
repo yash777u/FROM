@@ -82,12 +82,22 @@
           <div class="layer-pill">
             <span class="dot-live"></span>
             <span class="layer-title">FROM · LAYER 1</span>
+            <span class="talisman-chip" title="Talismans Carried">❖ <span id="talisman-count">0</span></span>
             <span class="fps-chip" id="fps-chip">-- FPS</span>
           </div>
           <div class="zone-card">
             <div class="zone-label">CURRENT LOCATION</div>
             <div class="zone-name" id="zone-name">Main Street · Diner</div>
             <div class="zone-coords" id="zone-coords">X 0 · Y 0 · Z 0</div>
+          </div>
+          <div id="player-hp-hud" class="player-hp-card" title="Survivor Health">
+            <div class="player-hp-row">
+              <span class="player-hp-icon">♥</span>
+              <span id="player-hp-text">HP 100</span>
+            </div>
+            <div class="player-hp-track">
+              <div id="player-hp-fill"></div>
+            </div>
           </div>
         </div>
 
@@ -117,30 +127,37 @@
         </div>
       </header>
 
-      <!-- Top-Left / Bottom Control Toolbar -->
+      <!-- Bottom Control Toolbar (Core Play Controls Always Visible + Toggleable Dev Tools) -->
       <nav id="hud-toolbar" class="hud-hidden" aria-label="World Controls">
-        <div class="tool-group" role="group" aria-label="Camera Mode">
+        <div class="tool-group" role="group" aria-label="Play Controls">
+          <button class="tool-btn active" id="btn-view" type="button" title="Toggle 3rd / 1st Person View (V)">
+            3rd View
+          </button>
+          <button class="tool-btn" id="btn-flashlight" type="button" title="Handheld Torch (F)">
+            Torch
+          </button>
+          <button class="tool-btn" id="btn-fullscreen" type="button" title="Toggle Fullscreen (G)">
+            ⛶ Full
+          </button>
+          <button class="tool-btn" id="btn-settings" type="button" title="Game & Developer Settings">
+            ⚙ Settings
+          </button>
+        </div>
+
+        <div class="tool-group dev-group" role="group" aria-label="Developer Camera Mode">
           <button class="tool-btn active" data-cam="walk" type="button">Walk</button>
           <button class="tool-btn" data-cam="drone" type="button">Drone</button>
           <button class="tool-btn" data-cam="aerial" type="button">Aerial Map</button>
         </div>
 
-        <div class="tool-group" role="group" aria-label="Atmosphere Time">
-          <button class="tool-btn active" data-time="day" type="button">Mist Day</button>
+        <div class="tool-group dev-group" role="group" aria-label="Developer Atmosphere Time">
+          <button class="tool-btn" data-time="sunny" type="button">Day</button>
+          <button class="tool-btn active" data-time="day" type="button">Mist</button>
           <button class="tool-btn" data-time="dusk" type="button">Dusk</button>
           <button class="tool-btn" data-time="night" type="button">Night</button>
         </div>
 
-        <div class="tool-group" role="group" aria-label="Utilities">
-          <button class="tool-btn active" id="btn-view" type="button" title="Toggle 3rd / 1st Person View (V)">
-            3rd View
-          </button>
-          <button class="tool-btn" id="btn-fullscreen" type="button" title="Toggle Fullscreen">
-            ⛶ Full
-          </button>
-          <button class="tool-btn" id="btn-flashlight" type="button" title="Flashlight (F)">
-            Light
-          </button>
+        <div class="tool-group dev-group" role="group" aria-label="Developer Utilities">
           <button class="tool-btn" id="btn-labels" type="button" title="Toggle 3D Landmark Pins">
             Pins
           </button>
@@ -162,6 +179,40 @@
         <span id="interact-key" class="interact-key">E</span>
         <span id="interact-text">Open Diner Front Door</span>
       </button>
+      <button id="talisman-prompt" class="talisman-prompt hidden" type="button">
+        <span class="interact-key">T</span>
+        <span id="talisman-prompt-text">Hang Talisman</span>
+      </button>
+      <div id="vehicle-hud" class="vehicle-hud hidden" aria-live="polite">
+        <div class="veh-top-row">
+          <div class="veh-speed-box">
+            <span id="veh-speed">0</span>
+            <span class="veh-unit">KM/H</span>
+            <span id="veh-gear" class="veh-gear">P</span>
+          </div>
+          <div class="veh-fuel-box">
+            <div class="veh-fuel-track">
+              <div id="veh-fuel-fill"></div>
+            </div>
+            <span id="veh-fuel-text">FUEL 100%</span>
+          </div>
+          <div class="veh-hp-box">
+            <div class="veh-hp-track">
+              <div id="veh-hp-fill"></div>
+            </div>
+            <span id="veh-hp-text">HP 100%</span>
+          </div>
+        </div>
+        <div class="veh-controls-row">
+          <button id="veh-btn-left" class="veh-ctrl-btn" type="button">◀ A</button>
+          <button id="veh-btn-right" class="veh-ctrl-btn" type="button">D ▶</button>
+          <button id="veh-btn-rev" class="veh-ctrl-btn" type="button">REV S</button>
+          <button id="veh-btn-brake" class="veh-ctrl-btn veh-brake" type="button">DRIFT</button>
+          <button id="veh-btn-gas" class="veh-ctrl-btn veh-gas" type="button">GAS W</button>
+          <button id="veh-btn-horn" class="veh-ctrl-btn" type="button">📯 H</button>
+          <button id="veh-btn-lights" class="veh-ctrl-btn" type="button">💡 F</button>
+        </div>
+      </div>
       <div id="desktop-hint" class="hidden">
         Click scene to look · WASD move · Shift sprint · F light · M map · 1/2/3 camera
       </div>
@@ -181,6 +232,86 @@
           <button id="touch-up" class="touch-fab hidden" type="button">▲</button>
           <button id="touch-down" class="touch-fab hidden" type="button">▼</button>
           <button id="touch-light" class="touch-fab" type="button">☀</button>
+        </div>
+      </div>
+
+      <!-- FROM Inescapable Loop Mist Flash & Whisper -->
+      <div id="loop-mist-flash" aria-hidden="true"></div>
+      <div id="loop-toast" class="loop-toast" aria-live="polite"></div>
+
+      <!-- Damage Vignette & Death Screen -->
+      <div id="damage-vignette" aria-hidden="true"></div>
+      <div id="death-screen" class="death-screen hidden" role="dialog" aria-modal="true" aria-label="You Died">
+        <div class="death-card">
+          <div class="death-title">YOU DIED</div>
+          <div id="death-cause" class="death-cause">Cause: Vehicle Explosion</div>
+          <p class="death-note">
+            Your body remains where you fell and will slowly decompose over time unless you return and bury it.
+          </p>
+          <button id="btn-respawn" class="btn-primary" type="button">Respawn in Town</button>
+        </div>
+      </div>
+
+      <!-- Game & Developer Settings Modal -->
+      <div id="settings-modal" class="modal-hidden" role="dialog" aria-modal="true">
+        <div class="modal-backdrop" id="settings-backdrop"></div>
+        <div class="settings-panel">
+          <div class="modal-header">
+            <div>
+              <h2>SETTINGS &amp; DEVELOPER TOOLS</h2>
+              <p>Audio, display &amp; creator debug controls</p>
+            </div>
+            <button id="close-settings-btn" class="close-btn" type="button">✕</button>
+          </div>
+          <div class="settings-body">
+            <div class="settings-section-title">GAME SETTINGS</div>
+            <div class="settings-row">
+              <span>FROM Background Theme Music</span>
+              <button id="set-music-btn" class="tool-btn active" type="button">Music: On</button>
+            </div>
+            <div class="settings-row">
+              <span>Theme Music Volume</span>
+              <div class="vol-slider-wrap">
+                <input id="set-music-vol" class="vol-slider" type="range" min="0" max="100" value="45" />
+                <span id="set-music-vol-val" class="vol-val">45%</span>
+              </div>
+            </div>
+            <div class="settings-row">
+              <span>Ambient Wind &amp; World SFX</span>
+              <button id="set-sfx-btn" class="tool-btn" type="button">SFX: Off</button>
+            </div>
+            <div class="settings-row">
+              <span>Ambient SFX Volume</span>
+              <div class="vol-slider-wrap">
+                <input id="set-sfx-vol" class="vol-slider" type="range" min="0" max="100" value="65" />
+                <span id="set-sfx-vol-val" class="vol-val">65%</span>
+              </div>
+            </div>
+            <div class="settings-row">
+              <span>Camera Perspective</span>
+              <button id="set-persp-btn" class="tool-btn active" type="button">3rd Person</button>
+            </div>
+
+            <div class="settings-section-title">DEVELOPER SETTINGS</div>
+            <div class="settings-row">
+              <span>Show Developer Toolbar</span>
+              <button id="set-devbar-btn" class="tool-btn active" type="button">Visible</button>
+            </div>
+            <div class="settings-row">
+              <span>Show FPS &amp; Coordinates</span>
+              <button id="set-fps-btn" class="tool-btn active" type="button">Visible</button>
+            </div>
+            <div class="settings-row">
+              <span>3D Landmark Pins</span>
+              <button id="set-pins-btn" class="tool-btn" type="button">Off</button>
+            </div>
+            <div class="settings-row">
+              <span>Graphics Preset</span>
+              <button id="set-quality-btn" class="tool-btn" type="button">HD Auto</button>
+            </div>
+            <div class="settings-section-title">TALISMAN LOCATIONS (DEVELOPER)</div>
+            <div id="dev-talisman-list" class="dev-talisman-list"></div>
+          </div>
         </div>
       </div>
 

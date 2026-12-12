@@ -8,6 +8,9 @@ import { buildTownLandmarks } from './world/buildings.js';
 import { buildForestAndFoliage } from './world/foliage.js';
 import { createAtmosphere, AmbientSoundscape } from './world/atmosphere.js';
 import { InteractionManager } from './world/interactions.js';
+import { TalismanManager } from './world/talismans.js';
+import { CorpseManager } from './world/corpses.js';
+import { MonsterManager } from './world/monsters.js';
 import { PlayerController } from './controls/playerController.js';
 import { TownHUD, toggleFullscreenMode } from './ui/hud.js';
 
@@ -18,6 +21,10 @@ const loadingStatus = document.getElementById('loading-status');
 const enterBtn = document.getElementById('enter-btn');
 const enterFsBtn = document.getElementById('enter-fs-btn');
 const deviceHint = document.getElementById('device-hint');
+
+// Start FROM theme music immediately from the moment the loading screen appears!
+const soundscape = new AmbientSoundscape();
+soundscape.startMusicOnLoad();
 
 const isMobile =
   'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 820;
@@ -74,7 +81,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(
   isMobile ? 66 : 60,
   window.innerWidth / window.innerHeight,
-  0.25,
+  0.1,
   950
 );
 
@@ -153,13 +160,29 @@ async function initWorld() {
   scene.add(character.root);
   controller.attachCharacter(character);
 
-  const soundscape = new AmbientSoundscape();
   const interactions = new InteractionManager(landmarks.doors, soundscape, controller);
+  const talismans = new TalismanManager(scene, landmarks.doors, controller);
+  const corpses = new CorpseManager(scene, landmarks.doors);
+  const monsters = new MonsterManager(scene, landmarks.monsterCave, talismans);
+
+  const deathScreen = document.getElementById('death-screen');
+  const deathCauseEl = document.getElementById('death-cause');
+  const respawnBtn = document.getElementById('btn-respawn');
+  controller.onPlayerDeath = ({ x, footY, z, yaw, cause }) => {
+    corpses.spawnCorpse(x, footY, z, yaw, cause);
+    if (deathCauseEl) deathCauseEl.textContent = `Cause: ${cause}`;
+    deathScreen?.classList.remove('hidden');
+  };
+  respawnBtn?.addEventListener('click', () => {
+    deathScreen?.classList.add('hidden');
+    controller.respawnPlayer();
+  });
 
   const hud = new TownHUD({
     controller,
     atmosphere,
     soundscape,
+    talismans,
     onQualityChange: (mode) => {
       const effective = mode === 'auto' ? (isMobile ? 'low' : 'high') : mode;
       renderer.shadowMap.type =
@@ -174,13 +197,14 @@ async function initWorld() {
   enterFsBtn?.classList.remove('hidden');
 
   // Expose debug handle for fast iteration in future layers
-  window.__FROM_WORLD__ = { scene, camera, controller, atmosphere, hud, interactions, landmarks, vehicles };
+  window.__FROM_WORLD__ = { scene, camera, controller, atmosphere, hud, interactions, landmarks, vehicles, corpses, monsters };
 
   const startTown = () => {
     loadingScreen.classList.add('fade-out');
     setTimeout(() => loadingScreen.classList.add('hidden'), 650);
     controller.setActive(true);
     hud.show();
+    if (soundscape.musicEnabled) soundscape.toggleMusic(true);
   };
 
   enterBtn.addEventListener('click', startTown);
@@ -239,6 +263,8 @@ async function initWorld() {
           ? 215
           : timeMode === 'dusk'
           ? 340
+          : timeMode === 'sunny'
+          ? 680
           : 540;
       if (camera.far !== targetFar) {
         camera.far = targetFar;
@@ -257,11 +283,14 @@ async function initWorld() {
     } else {
       controller.update(dt);
       interactions.update(controller.pos, controller.mode, controller.modalOpen);
+      talismans.update(controller.pos, controller.mode === 'walk' && !controller.modalOpen, elapsed);
       hud.update(dt, camera);
     }
 
     landmarks.update(dt, atmosphere.getTimeMode(), camera.position);
     vehicles.update(dt);
+    corpses.update(dt);
+    monsters.update(dt, atmosphere.getTimeMode(), controller);
     atmosphere.update(dt, elapsed, camera.position, controller.mode === 'aerial');
     renderer.render(scene, camera);
   }

@@ -125,6 +125,7 @@ export function buildColonyHouse(lm, baseY, textures) {
   root.rotation.y = rotY;
   root.name = 'Landmark_colony_house_exact';
 
+  const BASEMENT_Y = -2.65; // Underground Stone Basement (3.5m below Ground Floor)
   const FLOOR1_Y = 0.85;
   const STORY_H = 3.8;
   const FLOOR2_Y = FLOOR1_Y + STORY_H; // 4.65
@@ -240,11 +241,13 @@ export function buildColonyHouse(lm, baseY, textures) {
     if (opts.active) c.active = opts.active;
     if (opts.minY !== undefined) c.minY = baseY + opts.minY;
     if (opts.maxY !== undefined) c.maxY = baseY + opts.maxY;
+    if (opts.surfTopY !== undefined) c.surfTopY = baseY + opts.surfTopY;
     colliders.push(c);
   };
 
-  // Strictly non-overlapping Y-bands for all 4 walkable levels
-  const F1_COL = { minY: -1.5, maxY: FLOOR1_Y + 2.7 };
+  // Strictly non-overlapping Y-bands for all 5 walkable levels (Basement -> Rooftop)
+  const B_COL = { minY: BASEMENT_Y - 1.0, maxY: FLOOR1_Y - 0.55 };
+  const F1_COL = { minY: FLOOR1_Y - 0.55, maxY: FLOOR1_Y + 2.7 };
   const F2_COL = { minY: FLOOR2_Y - 0.85, maxY: FLOOR2_Y + 2.7 };
   const F3_COL = { minY: FLOOR3_Y - 0.85, maxY: FLOOR3_Y + 2.7 };
   const ROOF_COL = { minY: ROOF_Y - 0.85, maxY: ROOF_Y + 4.5 };
@@ -571,9 +574,9 @@ export function buildColonyHouse(lm, baseY, textures) {
     addLocalCollider(
       cx,
       cz,
-      axis === 'z' ? doorW * 0.5 : 0.16,
-      axis === 'z' ? 0.16 : doorW * 0.5,
-      { ...colOpts, active: () => doorObj.openAmount < 0.4 }
+      axis === 'z' ? doorW * 0.5 + 0.04 : 0.22,
+      axis === 'z' ? 0.22 : doorW * 0.5 + 0.04,
+      { ...colOpts, active: () => doorObj.openAmount < 0.45 }
     );
     doors.push(doorObj);
     return doorObj;
@@ -686,12 +689,21 @@ export function buildColonyHouse(lm, baseY, textures) {
   };
 
   // =========================================================================
-  // 1. 4-LEVEL WALKABLE FLOOR ZONES
+  // 1. 5-LEVEL WALKABLE FLOOR ZONES (Basement + F1 + F2 + F3 Attic + Rooftop)
   // =========================================================================
+  // Grand Staircase S1 moved further back from Main Gate (z = +0.2 -> -5.6, leaving 4.2m grand foyer!)
   const S1_X_MIN = -4.55;
   const S1_X_MAX = -2.25;
-  const S1_Z_BOT = 1.8;
-  const S1_Z_TOP = -4.2;
+  const S1_Z_BOT = 0.2;
+  const S1_Z_TOP = -5.6;
+
+  // Basement Staircase SB stacked directly UNDERNEATH Grand Staircase S1!
+  // Enter via small wooden Basement Door on East side under S1 (x=-2.25, z=-4.35),
+  // step onto under-stair landing (z=-5.4..-3.6) and descend South (z=-3.6 -> +1.6) to Basement!
+  const SB_X_MIN = -4.45;
+  const SB_X_MAX = -2.35;
+  const SB_Z_TOP = -3.6;
+  const SB_Z_BOT = 1.6;
 
   const S2_X_MIN = -6.65;
   const S2_X_MAX = -4.75;
@@ -704,6 +716,13 @@ export function buildColonyHouse(lm, baseY, textures) {
   const S3_Z_TOP = -3.8;
 
   floorZones.push({
+    suppressesTerrain(wx, wz) {
+      const dx = wx - lm.x;
+      const dz = wz - lm.z;
+      const lx = dx * cosR - dz * sinR;
+      const lz = dx * sinR + dz * cosR;
+      return lx >= -10.9 && lx <= 10.9 && lz >= -6.7 && lz <= 6.7;
+    },
     containsAndHeight(wx, wz) {
       const dx = wx - lm.x;
       const dz = wz - lm.z;
@@ -721,7 +740,20 @@ export function buildColonyHouse(lm, baseY, textures) {
 
       const inMainFootprint = lx >= -10.9 && lx <= 10.9 && lz >= -6.7 && lz <= 6.7;
       const inBayAlcove = lx >= -10.2 && lx <= -7.0 && lz >= 6.7 && lz <= 8.1;
-      if (inMainFootprint || inBayAlcove) heights.push(baseY + FLOOR1_Y);
+      const inSBHole =
+        lx > SB_X_MIN + 0.06 && lx < SB_X_MAX - 0.06 && lz > SB_Z_TOP + 0.06 && lz < S1_Z_BOT - 0.06;
+
+      // Ground Floor (cutout strictly underneath S1 for the descending basement stairs!)
+      if ((inMainFootprint && !inSBHole) || inBayAlcove) heights.push(baseY + FLOOR1_Y);
+
+      // Basement Staircase Ramp (descends South from z = -3.6 at F1 down to z = +1.6 at Basement!)
+      if (lx >= SB_X_MIN && lx <= SB_X_MAX && lz >= SB_Z_TOP - 0.18 && lz <= SB_Z_BOT + 0.18) {
+        const t = Math.max(0, Math.min(1, (SB_Z_BOT - lz) / (SB_Z_BOT - SB_Z_TOP)));
+        heights.push(baseY + BASEMENT_Y + t * (FLOOR1_Y - BASEMENT_Y));
+      }
+
+      // Underground Stone Basement Floor
+      if (inMainFootprint) heights.push(baseY + BASEMENT_Y);
 
       if (lx >= S1_X_MIN && lx <= S1_X_MAX && lz >= S1_Z_TOP - 0.15 && lz <= S1_Z_BOT + 0.15) {
         const t = Math.max(0, Math.min(1, (S1_Z_BOT - lz) / (S1_Z_BOT - S1_Z_TOP)));
@@ -763,19 +795,298 @@ export function buildColonyHouse(lm, baseY, textures) {
   // =========================================================================
   // 2. FOUNDATION, WRAP-AROUND ARCHED PORCH, BARBER POLE, IVY & PORCH ROOF TERRACE
   // =========================================================================
-  box(W + 0.5, 2.5, D + 0.5, 0, -0.42, 0, foundationMat);
-  box(W - 0.25, 0.1, D - 0.25, 0, FLOOR1_Y - 0.05, 0, floorWoodMat, false, true);
+  // Deep Hillside Stone Foundation Perimeter Walls extending from y = -6.5m cleanly up to FLOOR1_Y - 0.02
+  // (Zero floating underside on Colony Hill slopes, and zero Z-fighting with Floor 1 clapboard siding!)
+  const bStoneMat = new THREE.MeshStandardMaterial({
+    map: textures.churchFieldstone,
+    color: 0x6f6e68,
+    roughness: 0.96,
+  });
+  const bSlateMat = new THREE.MeshStandardMaterial({ color: 0x3b3d3e, roughness: 0.94 });
+  const fndBottomY = -6.5;
+  const fndTopY = FLOOR1_Y - 0.02; // Flush under Floor 1 clapboard -> zero Z-fighting!
+  const bWallH = fndTopY - fndBottomY;
+  const bWallMidY = (fndBottomY + fndTopY) * 0.5;
+  box(W + 0.45, bWallH, 0.54, 0, bWallMidY, D * 0.5, bStoneMat);
+  box(W + 0.45, bWallH, 0.54, 0, bWallMidY, -D * 0.5, bStoneMat);
+  box(0.54, bWallH, D + 0.45, -W * 0.5, bWallMidY, 0, bStoneMat);
+  box(0.54, bWallH, D + 0.45, W * 0.5, bWallMidY, 0, bStoneMat);
+  // Crisp exterior water-table belt trim around all 4 foundation tops (frames back wall cleanly!)
+  box(W + 0.58, 0.14, 0.14, 0, FLOOR1_Y - 0.04, -D * 0.5 - 0.22, trimMat, false, false);
+  box(W + 0.58, 0.14, 0.14, 0, FLOOR2_Y - 0.04, -D * 0.5 - 0.12, trimMat, false, false);
+  // Basement perimeter colliders
+  addLocalCollider(0, D * 0.5 - 0.1, W * 0.5, 0.3, B_COL);
+  addLocalCollider(0, -D * 0.5 + 0.1, W * 0.5, 0.3, B_COL);
+  addLocalCollider(-W * 0.5 + 0.1, 0, 0.3, D * 0.5, B_COL);
+  addLocalCollider(W * 0.5 - 0.1, 0, 0.3, D * 0.5, B_COL);
 
+  // Ground Floor wood slab split cleanly around Basement Stairwell hole UNDERNEATH S1 (x: -4.45..-2.35, z: -3.6..+1.6)
+  const f1WestW = SB_X_MIN - -10.88;
+  box(f1WestW, 0.12, D - 0.25, -10.88 + f1WestW * 0.5, FLOOR1_Y - 0.06, 0, floorWoodMat, false, true);
+  const f1EastW = 10.88 - SB_X_MAX;
+  box(f1EastW, 0.12, D - 0.25, SB_X_MAX + f1EastW * 0.5, FLOOR1_Y - 0.06, 0, floorWoodMat, false, true);
+  const f1SouthD = 6.68 - S1_Z_BOT;
+  box(SB_X_MAX - SB_X_MIN, 0.12, f1SouthD, (SB_X_MIN + SB_X_MAX) * 0.5, FLOOR1_Y - 0.06, S1_Z_BOT + f1SouthD * 0.5, floorWoodMat, false, true);
+  const f1NorthD = SB_Z_TOP - -6.68;
+  box(SB_X_MAX - SB_X_MIN, 0.12, f1NorthD, (SB_X_MIN + SB_X_MAX) * 0.5, FLOOR1_Y - 0.06, -6.68 + f1NorthD * 0.5, floorWoodMat, false, true);
+
+  // =========================================================================
+  // 2B. COLONY HOUSE STONE BASEMENT (EXACT MATCH TO REFERENCE IMAGES 2 & 3!)
+  // =========================================================================
+  // Rough flagstone slate basement floor + massive raw timber ceiling beams
+  box(W - 0.4, 0.18, D - 0.4, 0, BASEMENT_Y - 0.09, 0, bSlateMat, false, true);
+  for (const bx of [-8.8, -5.2, 0.5, 4.4, 8.2]) {
+    box(0.28, 0.26, D - 0.6, bx, FLOOR1_Y - 0.24, 0, darkWoodMat, false, true);
+  }
+  // Descending 14-step old stone & weathered-timber basement staircase stacked cleanly under S1!
+  // Zero hurdles: full clear stairwell width, old fieldstone masonry side walls, heavy timber beams,
+  // stone cellar arch at bottom, and a warm vintage wall sconce lantern!
+  const bSteps = 14;
+  const sbRun = SB_Z_BOT - SB_Z_TOP; // 5.2m
+  const sbStepD = sbRun / bSteps;
+  const sbMidX = (SB_X_MIN + SB_X_MAX) * 0.5;
+  const sbW = SB_X_MAX - SB_X_MIN;
+  for (let s = 0; s < bSteps; s++) {
+    const t = (s + 0.5) / bSteps;
+    const sz = SB_Z_TOP + t * sbRun;
+    const stepTopY = FLOOR1_Y - t * (FLOOR1_Y - BASEMENT_Y);
+    const solidH = Math.max(0.18, stepTopY - BASEMENT_Y);
+    // Solid old fieldstone riser block reaching down to BASEMENT_Y (no floating steps!)
+    box(sbW - 0.04, solidH, sbStepD + 0.04, sbMidX, BASEMENT_Y + solidH * 0.5, sz, bStoneMat);
+    // Thick weathered dark-oak stair tread cap with slight overhang nosing
+    box(sbW + 0.04, 0.07, sbStepD + 0.06, sbMidX, stepTopY - 0.035, sz + 0.01, darkWoodMat);
+  }
+
+  // Authentic Old Fieldstone Masonry Side Walls enclosing the basement staircase + heavy timber posts & rails
+  const bRailLen = Math.hypot(sbRun, FLOOR1_Y - BASEMENT_Y);
+  const bRailPitch = Math.atan2(FLOOR1_Y - BASEMENT_Y, sbRun);
+  const stairWallH = FLOOR1_Y - BASEMENT_Y;
+  for (const side of [-1, 1]) {
+    const wallX = side < 0 ? SB_X_MIN - 0.22 : SB_X_MAX + 0.22;
+    const railX = side < 0 ? SB_X_MIN + 0.04 : SB_X_MAX - 0.04;
+
+    // Thick rough-cut old fieldstone cheek wall from basement floor up to ground floor ceiling
+    box(0.36, stairWallH, sbRun + 0.5, wallX, BASEMENT_Y + stairWallH * 0.5, (SB_Z_TOP + SB_Z_BOT) * 0.5, bStoneMat);
+
+    // Heavy aged timber vertical support posts along the stone stairwell wall
+    for (const pz of [SB_Z_TOP + 0.15, (SB_Z_TOP + SB_Z_BOT) * 0.5, SB_Z_BOT + 0.05]) {
+      box(0.16, stairWallH, 0.16, railX + side * 0.06, BASEMENT_Y + stairWallH * 0.5, pz, darkWoodMat);
+    }
+
+    // Sloped timber stringer beam & rustic wooden handrail mounted to the stone wall
+    const stringer = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.22, bRailLen), darkWoodMat);
+    stringer.position.set(railX, (FLOOR1_Y + BASEMENT_Y) * 0.5 - 0.05, (SB_Z_TOP + SB_Z_BOT) * 0.5);
+    stringer.rotation.x = bRailPitch;
+    root.add(stringer);
+
+    const bRail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, bRailLen), wainscotMat);
+    bRail.position.set(railX, (FLOOR1_Y + BASEMENT_Y) * 0.5 + 0.88, (SB_Z_TOP + SB_Z_BOT) * 0.5);
+    bRail.rotation.x = bRailPitch;
+    root.add(bRail);
+
+    // Clean stone-wall collider pushed outside the stair treads so player never snags!
+    addLocalCollider(wallX, (SB_Z_TOP + SB_Z_BOT) * 0.5, 0.16, sbRun * 0.5 + 0.15, {
+      minY: BASEMENT_Y - 0.6,
+      maxY: FLOOR1_Y - 0.25,
+    });
+  }
+
+  // Rustic old fieldstone archway header & timber lintel at the bottom of the stairs opening into the cellar!
+  box(sbW + 0.8, 0.24, 0.36, sbMidX, BASEMENT_Y + 2.55, SB_Z_BOT + 0.12, darkWoodMat);
+  for (let a = 0; a < 7; a++) {
+    const ang = Math.PI * (0.12 + (a / 6) * 0.76);
+    const ax = sbMidX - Math.cos(ang) * (sbW * 0.48);
+    const ay = BASEMENT_Y + 2.38 + Math.sin(ang) * 0.32;
+    const stoneKey = box(0.26, 0.28, 0.42, ax, ay, SB_Z_BOT + 0.14, bStoneMat);
+    stoneKey.rotation.z = ang - Math.PI * 0.5;
+  }
+
+  // Warm vintage cellar wall lantern lighting the old stone staircase
+  const stairLanternX = SB_X_MIN + 0.06;
+  const stairLanternY = (FLOOR1_Y + BASEMENT_Y) * 0.5 + 1.35;
+  const stairLanternZ = (SB_Z_TOP + SB_Z_BOT) * 0.5;
+  box(0.08, 0.24, 0.14, stairLanternX - 0.02, stairLanternY, stairLanternZ, ironMat, false, false);
+  box(0.14, 0.2, 0.14, stairLanternX + 0.08, stairLanternY - 0.02, stairLanternZ, warmLampMat, false, false);
+  const stairLanternLight = new THREE.PointLight(0xffb866, 10, 11, 1.6);
+  stairLanternLight.position.set(stairLanternX + 0.35, stairLanternY, stairLanternZ);
+  root.add(stairLanternLight);
+
+  // True Sloped Triangular Spandrel Side Walls under Grand Staircase S1 (exact diagonal match to stairs!)
+  const bDoorH = 1.98;
+  const bDoorW = 1.24;
+  const s1Run = S1_Z_BOT - S1_Z_TOP; // 5.8m
+  const buildSlopedSpandrelWall = (xPos, withDoorCutout = false) => {
+    // 2D shape in local (u = z - S1_Z_TOP ∈ [0, s1Run], v = y - FLOOR1_Y ∈ [0, STORY_H])
+    // Diagonal slope runs from (u = 0, v = STORY_H) down to (u = s1Run, v = 0)
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0);
+    if (withDoorCutout) {
+      const u1 = -4.96 - S1_Z_TOP; // 0.64
+      const u2 = -3.72 - S1_Z_TOP; // 1.88
+      shape.lineTo(u1, 0);
+      shape.lineTo(u1, bDoorH);
+      shape.lineTo(u2, bDoorH);
+      shape.lineTo(u2, 0);
+    }
+    shape.lineTo(s1Run, 0);
+    shape.lineTo(0, STORY_H);
+    shape.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.14, bevelEnabled: false });
+    // Map shape X (u) -> +Z, shape Y (v) -> +Y, depth -> X centered at xPos
+    geo.rotateY(-Math.PI * 0.5);
+    geo.translate(xPos + 0.07, FLOOR1_Y, S1_Z_TOP);
+    const mesh = new THREE.Mesh(geo, wainscotMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    root.add(mesh);
+  };
+  buildSlopedSpandrelWall(S1_X_MAX, true);  // East side under S1 with Basement Door cutout!
+  buildSlopedSpandrelWall(S1_X_MIN, false); // West side under S1 solid sloped wall!
+
+  // Small door frame trim around Basement Door
+  box(0.18, 0.08, bDoorW + 0.16, S1_X_MAX, FLOOR1_Y + bDoorH + 0.04, -4.34, trimMat);
+  box(0.18, bDoorH, 0.08, S1_X_MAX, FLOOR1_Y + bDoorH * 0.5, -4.96, trimMat);
+  box(0.18, bDoorH, 0.08, S1_X_MAX, FLOOR1_Y + bDoorH * 0.5, -3.72, trimMat);
+
+  // Clean colliders for sloped side walls & rear north enclosure under S1 (strictly above FLOOR1_Y so zero stair snag!)
+  addLocalCollider(S1_X_MAX, -5.32, 0.12, 0.24, { minY: FLOOR1_Y - 0.12, maxY: FLOOR2_Y + 1.6 });
+  addLocalCollider(S1_X_MAX, -1.65, 0.12, 1.82, { minY: FLOOR1_Y - 0.12, maxY: FLOOR2_Y + 1.6 });
+  addLocalCollider(S1_X_MIN, (S1_Z_TOP + S1_Z_BOT) * 0.5, 0.14, s1Run * 0.5, { minY: FLOOR1_Y - 0.12, maxY: FLOOR2_Y + 1.6 });
+  box(S1_X_MAX - S1_X_MIN, STORY_H, 0.14, (S1_X_MIN + S1_X_MAX) * 0.5, FLOOR1_Y + STORY_H * 0.5, S1_Z_TOP, wainscotMat);
+  addLocalCollider((S1_X_MIN + S1_X_MAX) * 0.5, S1_Z_TOP, (S1_X_MAX - S1_X_MIN) * 0.5, 0.14, F1_COL);
+
+  const basementDoor = makeInteractiveDoor({
+    id: 'colony_basement_door',
+    label: 'Basement Door',
+    hingeX: S1_X_MAX,
+    hingeZ: -4.96,
+    floorY: FLOOR1_Y,
+    doorW: bDoorW,
+    doorH: bDoorH,
+    axis: 'x',
+    maxAngle: -1.52, // Swings outward into the hallway for easy access down the stairs!
+    doorMat: darkWoodMat,
+    withGlass: false,
+    colOpts: F1_COL,
+  });
+
+  // Iconic Rounded Stone Archway in Center North Basement Wall (x = 0.0, z = -6.2)
+  box(1.5, 2.35, 0.6, 0.0, BASEMENT_Y + 1.18, -6.48, darkWoodMat, false, true); // Dark wooden door alcove
+  for (let a = 0; a < 11; a++) {
+    const ang = Math.PI * (0.08 + (a / 10) * 0.84);
+    const ax = -Math.cos(ang) * 0.95;
+    const ay = BASEMENT_Y + 1.85 + Math.sin(ang) * 0.72;
+    const voussoir = box(0.24, 0.34, 0.46, ax, ay, -6.28, bStoneMat);
+    voussoir.rotation.z = ang - Math.PI * 0.5;
+  }
+  // High deep-set cellar daylight window on upper-left stone wall
+  box(1.25, 0.72, 0.25, 4.6, BASEMENT_Y + 2.75, -6.32, warmLampMat, false, false);
+  box(1.38, 0.1, 0.36, 4.6, BASEMENT_Y + 2.36, -6.26, darkWoodMat, false, false);
+
+  // Jade's Scarred Drop-Leaf Wooden Artifact Table (x = 2.8, z = 0.9) + Red Toolbox, Board Games & Props
+  const tabX = 2.8;
+  const tabZ = 0.9;
+  box(2.15, 0.09, 1.35, tabX, BASEMENT_Y + 0.76, tabZ, wainscotMat);
+  for (const [lx, lz] of [[-0.88, -0.52], [0.88, -0.52], [-0.88, 0.52], [0.88, 0.52]]) {
+    box(0.09, 0.74, 0.09, tabX + lx, BASEMENT_Y + 0.37, tabZ + lz, darkWoodMat);
+  }
+  addLocalCollider(tabX, tabZ, 1.12, 0.72, { ...B_COL, surfTopY: BASEMENT_Y + 0.81 });
+  // Sittable Basement Artifact Table
+  const bTabSeatW = toWorld(tabX, tabZ);
+  const bTabExitW = toWorld(tabX, tabZ + 1.25);
+  const bTabSeat = {
+    id: 'colony_basement_table_seat',
+    label: 'Basement Table',
+    eyePos: new THREE.Vector3(bTabSeatW.x, baseY + BASEMENT_Y + 1.48, bTabSeatW.z),
+    exitPos: new THREE.Vector3(bTabExitW.x, baseY + BASEMENT_Y, bTabExitW.z),
+    forwardYaw: rotY,
+  };
+  doors.push({
+    id: 'colony_sit_basement_table',
+    label: 'Basement Table',
+    isVehicleSeat: true,
+    isOpen: false,
+    chime: false,
+    worldPos: new THREE.Vector3(bTabSeatW.x, baseY + BASEMENT_Y + 0.9, bTabSeatW.z),
+    getPromptText(ctrl) {
+      return ctrl?.seatedVehicle?.currentSeat === bTabSeat ? 'Stand Up from Table' : 'Sit on Basement Table';
+    },
+    toggle(ctrlArg) {
+      const ctrl = ctrlArg || window.__FROM_WORLD__?.controller;
+      if (!ctrl?.enterSeat) return false;
+      if (ctrl.seatedVehicle?.currentSeat === bTabSeat) {
+        ctrl.exitSeat();
+        return false;
+      }
+      ctrl.enterSeat({ seats: [bTabSeat], seatIndex: 0, currentSeat: bTabSeat });
+      return true;
+    },
+    update() {},
+  });
+  // Props on Jade's table: stacked board games (Veggie District), Red Metal Toolbox, View-Master box, Iron Kettle
+  box(0.56, 0.07, 0.34, tabX + 0.52, BASEMENT_Y + 0.84, tabZ + 0.18, ceramicMat, false, false);
+  box(0.46, 0.07, 0.3, tabX + 0.52, BASEMENT_Y + 0.91, tabZ + 0.18, sofaMat, false, false);
+  box(0.44, 0.18, 0.24, tabX + 0.52, BASEMENT_Y + 1.03, tabZ + 0.18, redAccentMat, false, false); // Red toolbox!
+  box(0.24, 0.16, 0.2, tabX - 0.45, BASEMENT_Y + 0.89, tabZ + 0.32, redAccentMat, false, false); // View-Master 3D box
+  const kettle = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), ironMat);
+  kettle.position.set(tabX - 0.72, BASEMENT_Y + 0.93, tabZ - 0.18);
+  root.add(kettle);
+  // Bright Yellow Vintage Vinyl Chair beside table (Image 2 & 3 foreground!)
+  const yellowVinylMat = new THREE.MeshStandardMaterial({ color: 0xc9a51e, roughness: 0.45 });
+  box(0.48, 0.07, 0.48, tabX + 1.45, BASEMENT_Y + 0.46, tabZ + 0.85, yellowVinylMat);
+  box(0.46, 0.32, 0.07, tabX + 1.45, BASEMENT_Y + 0.76, tabZ + 1.06, yellowVinylMat);
+  for (const [lx, lz] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) {
+    box(0.035, 0.45, 0.035, tabX + 1.45 + lx, BASEMENT_Y + 0.225, tabZ + 0.85 + lz, ironMat, false, false);
+  }
+  addLocalCollider(tabX + 1.45, tabZ + 0.85, 0.3, 0.3, B_COL);
+
+  // Metal Saddle Rack + Hanging Leather Saddle (beside stone arch, clear of basement stairs!)
+  box(0.75, 1.35, 0.55, -1.35, BASEMENT_Y + 0.68, -4.6, ironMat);
+  box(0.58, 0.44, 0.46, -1.35, BASEMENT_Y + 1.28, -4.6, wainscotMat); // Leather saddle
+  addLocalCollider(-1.35, -4.6, 0.42, 0.32, B_COL);
+
+  // Vintage Balance Medical Scale + Cardboard Storage Boxes (moved clear of stair landing!)
+  box(0.42, 1.65, 0.42, -6.2, BASEMENT_Y + 0.82, -4.4, ceramicMat);
+  addLocalCollider(-6.2, -4.4, 0.28, 0.28, B_COL);
+  for (const [bx, bz, bw, bh, bd] of [
+    [-6.8, 2.2, 0.62, 0.46, 0.52],
+    [-7.6, 2.9, 0.54, 0.42, 0.48],
+    [-5.8, 3.4, 0.58, 0.44, 0.54],
+    [6.8, -4.4, 0.72, 0.56, 0.62],
+  ]) {
+    box(bw, bh, bd, bx, BASEMENT_Y + bh * 0.5, bz, crateMat);
+    addLocalCollider(bx, bz, bw * 0.52, bd * 0.52, B_COL);
+  }
+  // Vintage Apothecary Cubby Cabinet (East stone wall) + Electric Organ Console (West wall)
+  box(0.65, 2.0, 2.8, 10.1, BASEMENT_Y + 1.0, -0.6, darkWoodMat);
+  addLocalCollider(10.1, -0.6, 0.38, 1.42, B_COL);
+  box(0.62, 0.92, 1.65, -10.1, BASEMENT_Y + 0.46, 1.8, darkWoodMat);
+  box(0.28, 0.06, 1.45, -9.82, BASEMENT_Y + 0.86, 1.8, ceramicMat, false, false); // Organ keys
+  addLocalCollider(-10.1, 1.8, 0.36, 0.86, B_COL);
+
+  const basementLight1 = new THREE.PointLight(0xffcb80, 12, 18, 1.5);
+  basementLight1.position.set(1.5, BASEMENT_Y + 2.85, 0.5);
+  root.add(basementLight1);
+  const basementLight2 = new THREE.PointLight(0xffbd72, 10, 16, 1.5);
+  basementLight2.position.set(-4.5, BASEMENT_Y + 2.85, -2.5);
+  root.add(basementLight2);
+
+  // Front & East Wrap-Around Porches with deep stone foundation skirts seated firmly into Colony Hill (zero floating!)
   box(19.0, 0.26, 4.1, 3.6, FLOOR1_Y - 0.13, 8.75, porchFloorMat);
-  box(19.0, 1.35, 3.9, 3.6, -0.45, 8.7, trimMat);
+  box(19.0, 1.15, 3.9, 3.6, FLOOR1_Y - 0.82, 8.7, trimMat);
+  box(19.1, 5.2, 3.95, 3.6, -3.55, 8.7, bStoneMat); // Deep hillside stone skirt under front porch!
   box(2.5, 0.26, 9.0, 11.95, FLOOR1_Y - 0.13, 2.3, porchFloorMat);
-  box(2.4, 1.35, 8.8, 11.95, -0.45, 2.3, trimMat);
+  box(2.4, 1.15, 8.8, 11.95, FLOOR1_Y - 0.82, 2.3, trimMat);
+  box(2.45, 5.2, 8.85, 11.95, -3.55, 2.3, bStoneMat); // Deep hillside stone skirt under east porch!
 
   for (let s = 0; s < 4; s++) {
-    box(3.5, 0.22, 0.52, -3.4, 0.11 + s * 0.21, 12.15 - s * 0.48, porchFloorMat);
+    const stepTop = 0.22 + s * 0.21;
+    const stepH = stepTop + 2.4;
+    box(3.5, stepH, 0.52, -3.4, stepTop - stepH * 0.5, 12.15 - s * 0.48, porchFloorMat);
   }
-  box(0.36, 0.88, 2.15, -5.25, 0.44, 11.4, trimMat);
-  box(0.36, 0.88, 2.15, -1.55, 0.44, 11.4, trimMat);
+  box(0.36, 3.4, 2.15, -5.25, -0.82, 11.4, trimMat);
+  box(0.36, 3.4, 2.15, -1.55, -0.82, 11.4, trimMat);
 
   // Porch Roof / Walkable Floor-2 Roof Terrace Deck
   box(19.2, 0.24, 4.25, 3.6, FLOOR2_Y - 0.12, 8.8, roofDeckMat);
@@ -933,23 +1244,33 @@ export function buildColonyHouse(lm, baseY, textures) {
 
   const addWindowFrame = (cx, floorY, cz, winW, winH, axis = 'z', sillH = 0.96) => {
     const wy = floorY + sillH + winH * 0.5;
+    glassMat.side = THREE.DoubleSide;
     if (axis === 'z') {
-      box(winW + 0.18, 0.1, wallT + 0.12, cx, floorY + sillH, cz, trimMat);
-      box(winW + 0.22, 0.12, wallT + 0.14, cx, floorY + sillH + winH, cz, trimMat);
-      box(0.09, winH + 0.08, wallT + 0.08, cx - winW * 0.5, wy, cz, trimMat);
-      box(0.09, winH + 0.08, wallT + 0.08, cx + winW * 0.5, wy, cz, trimMat);
-      box(winW, 0.04, 0.06, cx, wy, cz, trimMat, false, false);
-      box(0.04, winH, 0.06, cx, wy, cz, trimMat, false, false);
+      const outDir = cz >= 0 ? 1 : -1;
+      box(winW + 0.22, 0.11, wallT + 0.16, cx, floorY + sillH, cz + outDir * 0.02, trimMat);
+      box(winW + 0.26, 0.14, wallT + 0.18, cx, floorY + sillH + winH, cz + outDir * 0.02, trimMat);
+      box(0.1, winH + 0.1, wallT + 0.1, cx - winW * 0.5, wy, cz, trimMat);
+      box(0.1, winH + 0.1, wallT + 0.1, cx + winW * 0.5, wy, cz, trimMat);
+      box(winW, 0.045, 0.07, cx, wy, cz, trimMat, false, false);
+      box(0.045, winH, 0.07, cx, wy, cz, trimMat, false, false);
+      // Dark Victorian exterior decorative shutters flanking each window (crisp front & back!)
+      for (const sx of [-1, 1]) {
+        box(0.34, winH + 0.04, 0.05, cx + sx * (winW * 0.5 + 0.22), wy, cz + outDir * (wallT * 0.5 + 0.04), darkWoodMat, false, false);
+      }
       const pane = new THREE.Mesh(new THREE.PlaneGeometry(winW - 0.06, winH - 0.06), glassMat);
       pane.position.set(cx, wy, cz);
       root.add(pane);
     } else {
-      box(wallT + 0.12, 0.1, winW + 0.18, cx, floorY + sillH, cz, trimMat);
-      box(wallT + 0.14, 0.12, winW + 0.22, cx, floorY + sillH + winH, cz, trimMat);
-      box(wallT + 0.08, winH + 0.08, 0.09, cx, wy, cz - winW * 0.5, trimMat);
-      box(wallT + 0.08, winH + 0.08, 0.09, cx, wy, cz + winW * 0.5, trimMat);
-      box(0.06, 0.04, winW, cx, wy, cz, trimMat, false, false);
-      box(0.06, winH, 0.04, cx, wy, cz, trimMat, false, false);
+      const outDir = cx >= 0 ? 1 : -1;
+      box(wallT + 0.16, 0.11, winW + 0.22, cx + outDir * 0.02, floorY + sillH, cz, trimMat);
+      box(wallT + 0.18, 0.14, winW + 0.26, cx + outDir * 0.02, floorY + sillH + winH, cz, trimMat);
+      box(wallT + 0.1, winH + 0.1, 0.1, cx, wy, cz - winW * 0.5, trimMat);
+      box(wallT + 0.1, winH + 0.1, 0.1, cx, wy, cz + winW * 0.5, trimMat);
+      box(0.07, 0.045, winW, cx, wy, cz, trimMat, false, false);
+      box(0.07, winH, 0.045, cx, wy, cz, trimMat, false, false);
+      for (const sz of [-1, 1]) {
+        box(0.05, winH + 0.04, 0.34, cx + outDir * (wallT * 0.5 + 0.04), wy, cz + sz * (winW * 0.5 + 0.22), darkWoodMat, false, false);
+      }
       const pane = new THREE.Mesh(new THREE.PlaneGeometry(winW - 0.06, winH - 0.06), glassMat);
       pane.rotation.y = Math.PI * 0.5;
       pane.position.set(cx, wy, cz);
@@ -1349,10 +1670,10 @@ export function buildColonyHouse(lm, baseY, textures) {
     }
   }
 
-  // Ornate Exterior Arched Dormer Hoods (strictly outside z >= F3_HD + 0.14 -> zero interior poke!)
-  const addDormerHood = (dx, dw, dh, dz = F3_HD) => {
+  // Ornate Exterior Arched Dormer Hoods on BOTH South (Front) & North (Back) Mansard Roofs!
+  const addDormerHood = (dx, dw, dh, dz = F3_HD, dir = 1) => {
     const topY = FLOOR3_Y + 0.88 + dh;
-    const hoodZ = dz + 0.62;
+    const hoodZ = dz + dir * 0.62;
     box(0.18, dh + 0.22, 0.96, dx - dw * 0.5 - 0.08, FLOOR3_Y + 0.88 + dh * 0.5, hoodZ, trimMat);
     box(0.18, dh + 0.22, 0.96, dx + dw * 0.5 + 0.08, FLOOR3_Y + 0.88 + dh * 0.5, hoodZ, trimMat);
     const archCap = new THREE.Mesh(
@@ -1363,13 +1684,17 @@ export function buildColonyHouse(lm, baseY, textures) {
     archCap.rotation.y = Math.PI * 0.5;
     archCap.position.set(dx, topY - 0.12, hoodZ);
     root.add(archCap);
-    box(dw + 0.42, 0.18, 1.12, dx, topY + 0.16, hoodZ + 0.04, slateRoofMat);
+    box(dw + 0.42, 0.18, 1.12, dx, topY + 0.16, hoodZ + dir * 0.04, slateRoofMat);
   };
-  addDormerHood(-8.2, 2.0, 2.05);
-  addDormerHood(-3.4, 1.9, 2.25);
-  addDormerHood(1.1, 1.45, 2.05);
-  addDormerHood(4.8, 1.55, 2.05);
-  addDormerHood(8.1, 1.55, 2.05);
+  addDormerHood(-8.2, 2.0, 2.05, F3_HD, 1);
+  addDormerHood(-3.4, 1.9, 2.25, F3_HD, 1);
+  addDormerHood(1.1, 1.45, 2.05, F3_HD, 1);
+  addDormerHood(4.8, 1.55, 2.05, F3_HD, 1);
+  addDormerHood(8.1, 1.55, 2.05, F3_HD, 1);
+  // Matching North (Back) Mansard Dormer Hoods so back attic windows are framed cleanly!
+  addDormerHood(-8.2, 1.7, 2.0, -F3_HD, -1);
+  addDormerHood(-3.4, 1.7, 2.0, -F3_HD, -1);
+  addDormerHood(6.0, 2.2, 2.05, -F3_HD, -1);
 
   // Projecting Center-Left Tower Pavilion Decorative Crown
   const twX = -3.4;
@@ -1460,10 +1785,42 @@ export function buildColonyHouse(lm, baseY, textures) {
     colOpts: F1_COL,
   });
 
-  // Grand Hall Wainscoting, Ceiling Beams & Dual Victorian Chandeliers
+  // Grand Hall Wainscoting, Peeling Blue Damask Wallpaper Accents, Victorian Parlor Archways & Columns (Images 4-6 & 9!)
   box(W - 0.4, 0.92, 0.05, 0, FLOOR1_Y + 0.46, -6.62, wainscotMat, false, true);
   box(0.05, 0.92, D - 0.4, -10.82, FLOOR1_Y + 0.46, 0, wainscotMat, false, true);
   box(0.05, 0.92, D - 0.4, 10.82, FLOOR1_Y + 0.46, 0, wainscotMat, false, true);
+  // Peeling vintage blue-floral damask accent wall panels on north parlor walls
+  box(3.4, 2.4, 0.04, 2.6, FLOOR1_Y + 2.15, -6.58, velvetMat, false, true);
+  box(2.6, 2.4, 0.04, 7.6, FLOOR1_Y + 2.15, -6.58, velvetMat, false, true);
+
+  // Grand Curved Victorian Parlor Archways + Fluted Cream Columns separating Foyer & Parlor (Images 4 & 6!)
+  for (const ax of [1.8, -1.6]) {
+    const archSpan = 4.6;
+    const archMesh = createPorchArchMesh(archSpan, 1.15, 0.28, trimMat);
+    archMesh.rotation.y = Math.PI * 0.5;
+    archMesh.position.set(ax, FLOOR2_Y - 0.18, 0.0);
+    root.add(archMesh);
+    for (const cz of [-2.4, 2.4]) {
+      box(0.42, 0.92, 0.42, ax, FLOOR1_Y + 0.46, cz, trimMat); // Square pedestal base
+      const flCol = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 2.65, 10), trimMat);
+      flCol.position.set(ax, FLOOR1_Y + 2.25, cz);
+      root.add(flCol);
+      addLocalCollider(ax, cz, 0.24, 0.24, F1_COL);
+    }
+    // Stained-glass amber scalloped pendant chandelier hanging inside each grand archway!
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.72, 6), ironMat);
+    cord.position.set(ax, FLOOR2_Y - 0.56, 0.0);
+    root.add(cord);
+    const dome = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.24, 8), warmLampMat);
+    dome.position.set(ax, FLOOR2_Y - 0.96, 0.0);
+    root.add(dome);
+  }
+  // Iconic Hanging Brass Dinner Bell mounted on Grand Staircase Newel Post (Image 5!)
+  const bellPost = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.22, 10), brassMat);
+  bellPost.position.set(-2.22, FLOOR1_Y + 1.52, S1_Z_BOT - 0.08);
+  root.add(bellPost);
+  box(0.28, 0.04, 0.04, -2.32, FLOOR1_Y + 1.66, S1_Z_BOT - 0.08, ironMat, false, false);
+
   for (const bx of [-8.0, 0.2, 4.6, 8.6]) {
     box(0.24, 0.22, D - 0.5, bx, FLOOR2_Y - 0.28, 0, darkWoodMat, false, true);
   }
@@ -1511,7 +1868,7 @@ export function buildColonyHouse(lm, baseY, textures) {
   const teapot = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), ceramicMat);
   teapot.position.set(6.72, FLOOR1_Y + 0.61, 0.42);
   root.add(teapot);
-  addLocalCollider(6.6, 0.2, 0.6, 0.88, F1_COL);
+  addLocalCollider(6.6, 0.2, 0.6, 0.88, { ...F1_COL, surfTopY: FLOOR1_Y + 0.52 });
   // NE & SE Parlor Corners
   addArmchair(9.4, FLOOR1_Y, -5.2, -0.7, burgundyVelvetMat, F1_COL);
   addBookshelf(9.5, FLOOR1_Y, -6.38, 0, 1.6, F1_COL);
@@ -1546,7 +1903,39 @@ export function buildColonyHouse(lm, baseY, textures) {
     bowl.position.set(-7.8, FLOOR1_Y + 0.89, tz);
     root.add(bowl);
   }
-  addLocalCollider(-7.8, -1.2, 1.12, 2.68, F1_COL);
+  addLocalCollider(-7.8, -1.2, 1.12, 2.68, { ...F1_COL, surfTopY: FLOOR1_Y + 0.84 });
+  // Sittable Colony House Dining Banquet Table
+  const cDinW = toWorld(-7.8, -1.2);
+  const cDinExitW = toWorld(-6.1, -1.2);
+  const cDinSeat = {
+    id: 'colony_dining_table_seat',
+    label: 'Dining Table',
+    eyePos: new THREE.Vector3(cDinW.x, baseY + FLOOR1_Y + 1.48, cDinW.z),
+    exitPos: new THREE.Vector3(cDinExitW.x, baseY + FLOOR1_Y, cDinExitW.z),
+    forwardYaw: rotY + Math.PI * 0.5,
+  };
+  doors.push({
+    id: 'colony_sit_dining_table',
+    label: 'Dining Table',
+    isVehicleSeat: true,
+    isOpen: false,
+    chime: false,
+    worldPos: new THREE.Vector3(cDinW.x, baseY + FLOOR1_Y + 0.95, cDinW.z),
+    getPromptText(ctrl) {
+      return ctrl?.seatedVehicle?.currentSeat === cDinSeat ? 'Stand Up from Table' : 'Sit on Dining Table';
+    },
+    toggle(ctrlArg) {
+      const ctrl = ctrlArg || window.__FROM_WORLD__?.controller;
+      if (!ctrl?.enterSeat) return false;
+      if (ctrl.seatedVehicle?.currentSeat === cDinSeat) {
+        ctrl.exitSeat();
+        return false;
+      }
+      ctrl.enterSeat({ seats: [cDinSeat], seatIndex: 0, currentSeat: cDinSeat });
+      return true;
+    },
+    update() {},
+  });
   for (const cz of [-2.8, -1.7, -0.6, 0.5]) {
     for (const sx of [-1.25, 1.25]) {
       box(0.46, 0.46, 0.46, -7.8 + sx, FLOOR1_Y + 0.23, cz, wainscotMat);
@@ -1568,8 +1957,8 @@ export function buildColonyHouse(lm, baseY, textures) {
   addFloorLamp(9.6, FLOOR1_Y, 4.8);
   addFloorLamp(3.2, FLOOR1_Y, -5.8);
 
-  // Reusable Solid-Backed Victorian Staircase Builder
-  const buildStaircase = ({ xMin, xMax, zBot, zTop, yBot, yTop, steps = 19, runner = true }) => {
+  // Reusable Solid-Backed (or Hollow-Under for Basement Door) Victorian Staircase Builder
+  const buildStaircase = ({ xMin, xMax, zBot, zTop, yBot, yTop, steps = 19, runner = true, hollowUnder = false }) => {
     const sw = xMax - xMin;
     const midX = (xMin + xMax) * 0.5;
     const dirZ = zTop < zBot ? -1 : 1;
@@ -1581,19 +1970,26 @@ export function buildColonyHouse(lm, baseY, textures) {
       const stepTopY = yBot + (i + 1) * stepRise;
       const sz = zBot + dirZ * (i + 0.5) * stepDepth;
       const solidH = stepTopY - yBot;
-      box(sw, solidH, stepDepth + 0.03, midX, yBot + solidH * 0.5, sz, wainscotMat);
+      if (!hollowUnder) {
+        box(sw, solidH, stepDepth + 0.03, midX, yBot + solidH * 0.5, sz, wainscotMat);
+      } else {
+        // Open underside for under-stair Basement Door & descending cellar stairs!
+        box(sw, stepRise + 0.08, stepDepth + 0.04, midX, stepTopY - stepRise * 0.5 - 0.04, sz, wainscotMat);
+      }
       box(sw + 0.06, 0.05, stepDepth + 0.06, midX, stepTopY - 0.025, sz, darkWoodMat);
       if (runner) {
         box(sw * 0.58, 0.022, stepDepth + 0.02, midX, stepTopY + 0.011, sz, rugRedMat, false, true);
       }
     }
-    const bodyStart = zBot + dirZ * 1.25;
-    const bodyMidZ = (bodyStart + zTop) * 0.5;
-    const bodyHalfZ = Math.abs(zTop - bodyStart) * 0.5;
-    addLocalCollider(midX, bodyMidZ, sw * 0.5 + 0.04, bodyHalfZ, {
-      minY: yBot - 1.0,
-      maxY: yBot + 0.14,
-    });
+    if (!hollowUnder) {
+      const bodyStart = zBot + dirZ * 1.25;
+      const bodyMidZ = (bodyStart + zTop) * 0.5;
+      const bodyHalfZ = Math.abs(zTop - bodyStart) * 0.5;
+      addLocalCollider(midX, bodyMidZ, sw * 0.5 + 0.04, bodyHalfZ, {
+        minY: yBot - 1.0,
+        maxY: yBot + 0.14,
+      });
+    }
 
     const railLen = Math.hypot(run, yTop - yBot);
     const railPitch = Math.atan2(yTop - yBot, run) * (dirZ === -1 ? 1 : -1);
@@ -1612,8 +2008,14 @@ export function buildColonyHouse(lm, baseY, textures) {
         box(0.04, 0.92, 0.04, rx, by + 0.46, bz, darkWoodMat, false, false);
       }
     }
-    addLocalCollider(xMin - 0.05, midZ, 0.11, run * 0.5 + 0.05, { minY: yBot + 0.15, maxY: yTop + 1.8 });
-    addLocalCollider(xMax + 0.05, midZ, 0.11, run * 0.5 + 0.05, { minY: yBot + 0.15, maxY: yTop + 1.8 });
+    if (!hollowUnder) {
+      addLocalCollider(xMin - 0.05, midZ, 0.11, run * 0.5 + 0.05, { minY: yBot + 0.15, maxY: yTop + 1.8 });
+      addLocalCollider(xMax + 0.05, midZ, 0.11, run * 0.5 + 0.05, { minY: yBot + 0.15, maxY: yTop + 1.8 });
+    } else {
+      // For hollow-under S1, keep side rail colliders ABOVE the under-stair Basement Door height!
+      addLocalCollider(xMin - 0.05, midZ, 0.11, run * 0.5 + 0.05, { minY: yBot + 1.65, maxY: yTop + 1.8 });
+      addLocalCollider(xMax + 0.05, midZ, 0.11, run * 0.5 + 0.05, { minY: yBot + 1.65, maxY: yTop + 1.8 });
+    }
 
     // Upper-floor 3-sided safety balustrade around stairwell cutout
     const endZ = zBot + (dirZ === -1 ? 0.05 : -0.05);
@@ -1627,10 +2029,12 @@ export function buildColonyHouse(lm, baseY, textures) {
       for (let gz = Math.min(zBot, zTop) + 0.25; gz <= Math.max(zBot, zTop) - 0.15; gz += 0.38) {
         box(0.04, 0.92, 0.04, gx, yTop + 0.48, gz, darkWoodMat, false, false);
       }
+      // Solid side guardrail collider on upper floor so player never walks through stairwell railings!
+      addLocalCollider(gx, midZ, 0.14, run * 0.5 + 0.06, { minY: yTop - 0.85, maxY: yTop + 2.5 });
     }
   };
 
-  buildStaircase({ xMin: S1_X_MIN, xMax: S1_X_MAX, zBot: S1_Z_BOT, zTop: S1_Z_TOP, yBot: FLOOR1_Y, yTop: FLOOR2_Y });
+  buildStaircase({ xMin: S1_X_MIN, xMax: S1_X_MAX, zBot: S1_Z_BOT, zTop: S1_Z_TOP, yBot: FLOOR1_Y, yTop: FLOOR2_Y, hollowUnder: true });
 
   // =========================================================================
   // 6. FLOOR 2 INTERIOR: SLAB, 6 DETAILED ROOMS, MOON SUITE + STAIRCASE 2
@@ -1947,22 +2351,191 @@ export function buildColonyHouse(lm, baseY, textures) {
   addBookshelf(-6.35, FLOOR3_Y, 4.85, Math.PI * 0.5, 1.25, F3_COL);
   addPottedPlant(-4.65, FLOOR3_Y, 5.05, 0.85);
 
-  // --- NE Attic Moon Bedroom (Fatima & Ellis's Room: Bed, Ellis's Easel & Indoor Greenhouse Plants!) ---
-  box(4.6, 0.025, 3.8, 6.2, FLOOR3_Y + 0.012, -2.9, rugBlueMat, false, true);
-  const bedF3NE = buildBedProp(darkWoodMat, sheetMat, velvetMat, pillowMat, rugGoldMat);
-  bedF3NE.position.set(6.2, FLOOR3_Y, -4.2);
+  // --- NE Attic Studio Bedroom (Ellis & Fatima's Room — Exact Match to Reference Photo!) ---
+  // Procedural charcoal/sepia FROM portrait canvas texture for Ellis's paintings & pinned sketches
+  const makeEllisArtMat = (seed = 0) => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 176;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = seed % 2 === 0 ? '#cbbca4' : '#d6cab4';
+    ctx.fillRect(0, 0, 128, 176);
+    // Moody charcoal vignette & sketchy portrait silhouette
+    ctx.fillStyle = 'rgba(42, 34, 28, 0.22)';
+    ctx.fillRect(6, 6, 116, 164);
+    ctx.fillStyle = '#2a221c';
+    ctx.beginPath();
+    ctx.ellipse(64, 58, 22, 28, 0, 0, Math.PI * 2); // Head
+    ctx.fill();
+    ctx.fillStyle = '#3b2e24';
+    ctx.beginPath();
+    ctx.ellipse(64, 128, 36, 44, 0, 0, Math.PI * 2); // Shoulders/draped figure
+    ctx.fill();
+    ctx.fillStyle = '#b9a890';
+    ctx.beginPath();
+    ctx.ellipse(64, 56, 13, 17, 0, 0, Math.PI * 2); // Pale face highlight
+    ctx.fill();
+    // Charcoal eyes & cross-hatch lines
+    ctx.fillStyle = '#1b1612';
+    ctx.fillRect(56, 52, 4, 3);
+    ctx.fillRect(68, 52, 4, 3);
+    ctx.strokeStyle = 'rgba(30,24,20,0.45)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 9; i++) {
+      ctx.beginPath();
+      ctx.moveTo(14 + i * 11, 14 + (i % 3) * 18);
+      ctx.lineTo(24 + i * 10, 158 - (i % 2) * 20);
+      ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92 });
+  };
+  const ellisPortraitMat = makeEllisArtMat(0);
+  const ellisSketchMat = makeEllisArtMat(1);
+  const rawTimberMat = new THREE.MeshStandardMaterial({ color: 0x4b3827, roughness: 0.95 });
+
+  // Raw weathered attic wood floorboards (wide planks matching photo) + subtle woven runner
+  box(7.0, 0.02, 5.6, 6.2, FLOOR3_Y + 0.01, -2.9, crateMat, false, true);
+
+  // Steep A-frame sloped timber rafters on BOTH Left (North) & Right (South) attic walls + lath slats!
+  for (const rx of [3.3, 4.45, 5.6, 6.75, 7.9, 9.05]) {
+    // Left (North, z = -5.5) sloped A-frame rafter leaning inward
+    const rLeft = box(0.14, 3.68, 0.14, rx, FLOOR3_Y + 1.78, -5.32, rawTimberMat, false, true);
+    rLeft.rotation.x = 0.27;
+    // Right (South, z = -0.3) sloped A-frame rafter leaning inward
+    const rRight = box(0.14, 3.68, 0.14, rx, FLOOR3_Y + 1.78, -0.48, rawTimberMat, false, true);
+    rRight.rotation.x = -0.27;
+  }
+  for (let ly = 0.35; ly <= 2.95; ly += 0.24) {
+    box(6.6, 0.055, 0.025, 6.2, FLOOR3_Y + ly, -5.66, wainscotMat, false, false);
+    box(6.6, 0.055, 0.025, 6.2, FLOOR3_Y + ly, -0.14, wainscotMat, false, false);
+  }
+  // Exposed vertical timber studs & cross-noggings on East Gable Wall (x = 9.64) around the tall arched window!
+  for (const sz of [-5.2, -4.55, -3.9, -1.9, -1.25, -0.6]) {
+    box(0.12, 3.55, 0.11, 9.62, FLOOR3_Y + 1.78, sz, rawTimberMat, false, true);
+  }
+  for (const hy of [1.15, 2.25, 3.15]) {
+    box(0.1, 0.1, 1.5, 9.62, FLOOR3_Y + hy, -4.65, rawTimberMat, false, false);
+    box(0.1, 0.1, 1.5, 9.62, FLOOR3_Y + hy, -1.15, rawTimberMat, false, false);
+  }
+  // Upper gable header tie-beam & arched window hood frame
+  box(0.14, 0.16, 5.4, 9.58, FLOOR3_Y + 3.22, -2.9, rawTimberMat, false, false);
+  const winArch = createPorchArchMesh(1.85, 0.55, 0.16, rawTimberMat);
+  winArch.rotation.y = Math.PI * 0.5;
+  winArch.position.set(9.6, FLOOR3_Y + 2.92, -2.9);
+  root.add(winArch);
+
+  // Dramatic Draped Floral Sheer White Curtains framing the East Window (exact billowing sweep from photo!)
+  const sheerCurtainMat = new THREE.MeshStandardMaterial({
+    color: 0xe8e5db,
+    roughness: 0.92,
+    transparent: true,
+    opacity: 0.84,
+    side: THREE.DoubleSide,
+  });
+  // Left curtain hanging straight down
+  const drapeL = box(0.06, 2.55, 0.58, 9.48, FLOOR3_Y + 1.48, -3.55, sheerCurtainMat, false, false);
+  drapeL.rotation.x = 0.08;
+  // Right sheer floral cloth swept diagonally across & billowing outward to the right!
+  const drapeR1 = box(0.06, 1.95, 0.92, 9.44, FLOOR3_Y + 1.88, -2.42, sheerCurtainMat, false, false);
+  drapeR1.rotation.x = -0.36;
+  const drapeR2 = box(0.06, 1.25, 0.68, 9.38, FLOOR3_Y + 1.42, -1.92, sheerCurtainMat, false, false);
+  drapeR2.rotation.x = -0.58;
+
+  // Foreground Left: Heavy Rustic Plank-Wood Bed (curved footboard/headboard + nightstands & green pitcher)
+  const bedF3NE = buildBedProp(wainscotMat, sheetMat, rugGoldMat, pillowMat, burgundyVelvetMat);
+  bedF3NE.position.set(4.85, FLOOR3_Y, -4.15);
   bedF3NE.rotation.y = Math.PI * 0.5;
   root.add(bedF3NE);
-  addLocalCollider(6.2, -4.2, 1.05, 0.78, F3_COL);
-  addNightstand(4.8, FLOOR3_Y, -4.8, true, F3_COL);
-  addDresserWithMirror(6.2, FLOOR3_Y, -0.48, Math.PI, F3_COL);
-  addEaselProp(8.7, FLOOR3_Y, -1.25, -2.4);
-  addArmchair(8.6, FLOOR3_Y, -4.5, -0.8, sofaMat, F3_COL);
-  addPottedPlant(9.05, FLOOR3_Y, -5.05, 1.05);
-  addPottedPlant(3.35, FLOOR3_Y, -0.8, 0.9);
-  addPottedPlant(9.05, FLOOR3_Y, -0.65, 0.8);
-  addFloorLamp(3.4, FLOOR3_Y, -4.9);
-  addWallPainting(4.4, FLOOR3_Y + 1.85, -0.12, 1.15, 0.8, 'z', rugGoldMat);
+  addLocalCollider(4.85, -4.15, 1.05, 0.78, { ...F3_COL, surfTopY: FLOOR3_Y + 0.65 });
+  addNightstand(3.55, FLOOR3_Y, -4.85, true, F3_COL);
+  addNightstand(6.15, FLOOR3_Y, -4.85, true, F3_COL);
+  const greenPitcher = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, 0.3, 8), foliageLightMat);
+  greenPitcher.position.set(6.28, FLOOR3_Y + 0.83, -4.78);
+  root.add(greenPitcher);
+
+  // Left of Window: Ellis's Tall Wooden Artist Easel + Charcoal Portrait Canvas + Floor Canvas + Art Chest!
+  addEaselProp(8.35, FLOOR3_Y, -3.72, -1.55);
+  // Tall vertical portrait painting resting on easel
+  const easelCanvas = box(0.04, 1.15, 0.64, 8.32, FLOOR3_Y + 1.68, -3.72, ellisPortraitMat, true, false);
+  easelCanvas.rotation.z = 0.16;
+  // Second charcoal portrait canvas leaning on the floorboards at base of easel
+  const floorCanvas = box(0.04, 0.92, 0.54, 8.58, FLOOR3_Y + 0.46, -3.28, ellisSketchMat, true, false);
+  floorCanvas.rotation.z = 0.12;
+  // Small wooden art chest of drawers & paint cans tucked behind easel
+  box(0.54, 0.92, 0.72, 9.15, FLOOR3_Y + 0.46, -4.45, darkWoodMat);
+  addLocalCollider(8.5, -3.85, 0.58, 0.65, F3_COL);
+  for (const [cx, cz] of [[8.55, -4.1], [8.72, -4.02]]) {
+    const tin = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.18, 8), ironMat);
+    tin.position.set(cx, FLOOR3_Y + 0.09, cz);
+    root.add(tin);
+  }
+
+  // Center in front of Window: Sculpted Vintage Round Wooden Artist Stool (exact 4-leg pedestal!)
+  const stoolX = 8.68;
+  const stoolZ = -2.65;
+  const stoolSeat = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.055, 12), rawTimberMat);
+  stoolSeat.position.set(stoolX, FLOOR3_Y + 0.68, stoolZ);
+  root.add(stoolSeat);
+  const stoolSpindle = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.58, 8), darkWoodMat);
+  stoolSpindle.position.set(stoolX, FLOOR3_Y + 0.36, stoolZ);
+  root.add(stoolSpindle);
+  for (let i = 0; i < 4; i++) {
+    const ang = (i * Math.PI) / 2 + Math.PI / 4;
+    const leg = box(0.05, 0.42, 0.05, stoolX + Math.cos(ang) * 0.16, FLOOR3_Y + 0.18, stoolZ + Math.sin(ang) * 0.16, darkWoodMat, false, false);
+    leg.rotation.z = -Math.cos(ang) * 0.38;
+    leg.rotation.x = Math.sin(ang) * 0.38;
+  }
+
+  // Right of Window: Vintage Tapestry Armchair + Draped Jacket + Wicker Side Table + Gooseneck Studio Lamp!
+  addArmchair(8.22, FLOOR3_Y, -1.48, -1.45, burgundyVelvetMat, F3_COL);
+  // Folded denim/plaid jacket draped over armchair backrest
+  box(0.16, 0.46, 0.42, 8.48, FLOOR3_Y + 0.86, -1.42, velvetMat, false, false);
+  // Wicker side table + cream ceramic jug behind armchair
+  box(0.46, 0.56, 0.46, 8.85, FLOOR3_Y + 0.28, -1.92, crateMat);
+  const creamJug = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.11, 0.28, 8), ceramicMat);
+  creamJug.position.set(8.92, FLOOR3_Y + 0.7, -1.95);
+  root.add(creamJug);
+  // Curved Gooseneck Studio Floor Lamp shining directly onto the armchair (signature light in photo!)
+  const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.04, 10), ironMat);
+  lampBase.position.set(8.62, FLOOR3_Y + 0.02, -0.92);
+  root.add(lampBase);
+  const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 1.58, 8), ironMat);
+  lampStem.position.set(8.62, FLOOR3_Y + 0.8, -0.92);
+  root.add(lampStem);
+  const lampNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.48, 8), brassMat);
+  lampNeck.position.set(8.56, FLOOR3_Y + 1.62, -1.12);
+  lampNeck.rotation.x = -0.78;
+  root.add(lampNeck);
+  const lampCone = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.2, 10), ironMat);
+  lampCone.position.set(8.48, FLOOR3_Y + 1.54, -1.28);
+  lampCone.rotation.x = 0.42;
+  root.add(lampCone);
+  const lampBulb = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), warmLampMat);
+  lampBulb.position.set(8.46, FLOOR3_Y + 1.46, -1.32);
+  root.add(lampBulb);
+
+  const ellisLampLight = new THREE.PointLight(0xffe0a8, 11, 10, 1.6);
+  ellisLampLight.position.set(8.35, FLOOR3_Y + 1.38, -1.38);
+  root.add(ellisLampLight);
+
+  // Framed portrait + cloth-draped canvas leaning on floorboards on far right + pinned wall sketches!
+  const rightFrame = box(0.56, 0.68, 0.05, 7.25, FLOOR3_Y + 0.36, -0.45, ellisPortraitMat, false, false);
+  rightFrame.rotation.x = -0.16;
+  for (const [sx, sy, sz, rotY] of [
+    [9.56, 1.85, -4.55, Math.PI * 0.5],
+    [9.56, 1.32, -4.45, Math.PI * 0.5],
+    [9.56, 1.98, -1.52, Math.PI * 0.5],
+    [9.56, 1.56, -1.52, Math.PI * 0.5],
+    [9.56, 1.15, -1.92, Math.PI * 0.5],
+    [4.4, 2.05, -5.58, 0],
+    [5.35, 2.18, -5.58, 0],
+    [7.45, 1.72, -0.22, 0],
+  ]) {
+    const sk = box(0.36, 0.46, 0.02, sx, FLOOR3_Y + sy, sz, ellisSketchMat, false, false);
+    sk.rotation.y = rotY;
+  }
 
   // --- SE Attic Dormer Bedroom ---
   box(4.6, 0.025, 3.8, 6.2, FLOOR3_Y + 0.012, 2.9, rugRedMat, false, true);
@@ -2105,6 +2678,7 @@ export function buildColonyHouse(lm, baseY, textures) {
     update(dt, timeMode, cameraPos) {
       mainFrontDoor.update(dt);
       innerFoyerDoor.update(dt);
+      basementDoor.update(dt);
       roofTerraceDoor.update(dt);
       rooftopDoor.update(dt);
 
@@ -2124,12 +2698,18 @@ export function buildColonyHouse(lm, baseY, textures) {
       upstairsLight.visible = lit;
       moonSuiteLight.visible = lit;
       atticLight.visible = lit;
+      ellisLampLight.visible = lit;
+      basementLight1.visible = lit;
+      basementLight2.visible = lit;
       const mult = isNight ? 1.35 : isDusk ? 1.05 : 0.72;
       foyerLight.intensity = 7 * mult;
       hallLight.intensity = 15 * mult;
       upstairsLight.intensity = 13 * mult;
       moonSuiteLight.intensity = 9 * mult;
       atticLight.intensity = 14 * mult;
+      ellisLampLight.intensity = 11 * mult;
+      basementLight1.intensity = 12 * mult;
+      basementLight2.intensity = 10 * mult;
       glassMat.emissiveIntensity = isNight ? 0.5 : isDusk ? 0.2 : 0.0;
       warmLampMat.emissiveIntensity = isNight ? 2.4 : isDusk ? 1.8 : 1.1;
     },

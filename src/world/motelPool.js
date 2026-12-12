@@ -365,22 +365,34 @@ export function buildMotelPoolScene(lm, baseY, textures, signGlowMats) {
   // Convert aligned world position back into Motel Pool root-local space
   signBlueSedan.position.set(blueX, blueWorldY - baseY, blueZ);
   signBlueSedan.rotation.y = blueRotY;
+  signBlueSedan.userData.dynamic = true;
   root.add(signBlueSedan);
-  colliders.push({
+  const blueCol = {
     x: lm.x + blueX,
     z: lm.z + blueZ,
     hx: 1.02,
     hz: 2.42,
     rotY: (lm.rotY || 0) + blueRotY,
-  });
+    dynamic: true,
+  };
+  colliders.push(blueCol);
 
-  // Register all 4 seats (Driver, Front Passenger, Rear Left, Rear Right) + swinging doors!
+  // Register all 4 seats + DRIVABLE car physics with 65% fuel!
   const blueReg = registerEnterableVehicle(
     signBlueSedan,
     lm.x + blueX,
     blueWorldY,
     lm.z + blueZ,
-    (lm.rotY || 0) + blueRotY
+    (lm.rotY || 0) + blueRotY,
+    {
+      drivable: true,
+      initialFuel: 65,
+      collider: blueCol,
+      parentOffset: { x: lm.x, y: baseY, z: lm.z },
+      halfTrack: 0.88,
+      frontZ: 1.38,
+      rearZ: -1.36,
+    }
   );
   doors.push(...blueReg.doors);
   updaters.push(blueReg.update);

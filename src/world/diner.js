@@ -979,6 +979,150 @@ export function buildExactDiner(lm, baseY, textures) {
   sBulb.position.set(-2.2, CEIL_Y - 0.62, -7.0);
   root.add(sBulb);
 
+  // Walkable solid Diner roof (prevents falling through roof!)
+  floorZones.push({
+    containsAndHeight(wx, wz) {
+      const dx = wx - lm.x;
+      const dz = wz - lm.z;
+      const lx = dx * cosR - dz * sinR;
+      const lz = dx * sinR + dz * cosR;
+      const onMainRoof = lx >= -9.3 && lx <= 9.1 && lz >= -4.7 && lz <= 4.3;
+      const onBayRoof = lx >= -5.7 && lx <= -1.1 && lz >= 4.2 && lz <= 6.7;
+      const onStorageRoof = lx >= -9.3 && lx <= 4.5 && lz >= -8.6 && lz <= -4.6;
+      if (onMainRoof || onBayRoof || onStorageRoof) {
+        return baseY + CEIL_Y + 0.34;
+      }
+      return null;
+    },
+  });
+
+  // =========================================================================
+  // 7B. EERIE AUTO-PLAYING WINDOW-SIDE DINER RADIO & EXACT BOOTH SEATING
+  // =========================================================================
+  // Mount the eerie auto-playing radio right on the Window-Side Booth #2 tabletop (x=3.95, z=3.45)!
+  const radioX = 3.95;
+  const radioZ = 3.46;
+  const radioY = FLOOR_Y + 0.79;
+  const radioDialMat = new THREE.MeshStandardMaterial({
+    color: 0xffd27a,
+    emissive: 0xff9b32,
+    emissiveIntensity: 0.0,
+    roughness: 0.25,
+  });
+  // Glowing amber dial face mounted right on the window-side tabletop jukebox/radio!
+  box(0.24, 0.2, 0.035, radioX, radioY + 0.16, radioZ - 0.085, radioDialMat, false, false);
+
+  const radioWorld = toWorld(radioX, radioZ);
+  let radioPlaying = false;
+  let radioAutoTimer = 12 + Math.random() * 12; // Automatically clicks ON & OFF by itself!
+  let radioNoteTimer = 0;
+  let radioNoteIdx = 0;
+  const radioMelody = [261.63, 329.63, 392.0, 329.63, 293.66, 349.23, 329.63, 246.94];
+
+  const dinerRadioDoor = {
+    id: 'diner_auto_radio',
+    label: 'Window Booth Radio',
+    isOpen: false,
+    chime: false,
+    worldPos: new THREE.Vector3(radioWorld.x, baseY + radioY + 0.22, radioWorld.z),
+    getPromptText() {
+      return radioPlaying ? 'Turn Off Window Radio' : 'Turn On Window Radio';
+    },
+    toggle() {
+      radioPlaying = !radioPlaying;
+      this.isOpen = radioPlaying;
+      radioAutoTimer = radioPlaying ? 15 + Math.random() * 10 : 20 + Math.random() * 18;
+      return radioPlaying;
+    },
+    update(dt, cameraPos) {
+      radioAutoTimer -= dt;
+      if (radioAutoTimer <= 0) {
+        radioPlaying = !radioPlaying;
+        this.isOpen = radioPlaying;
+        radioAutoTimer = radioPlaying ? 13 + Math.random() * 9 : 18 + Math.random() * 18;
+      }
+      radioDialMat.emissiveIntensity = radioPlaying ? 2.4 + Math.sin(performance.now() * 0.012) * 0.4 : 0.0;
+
+      if (radioPlaying && cameraPos) {
+        const dist = Math.hypot(cameraPos.x - radioWorld.x, cameraPos.z - radioWorld.z);
+        if (dist < 22) {
+          radioNoteTimer -= dt;
+          if (radioNoteTimer <= 0) {
+            radioNoteTimer = 0.56;
+            const ctx = window.__FROM_WORLD__?.soundscape?.ctx;
+            if (ctx && ctx.state === 'running') {
+              const atten = Math.max(0, 1 - dist / 22);
+              const now = ctx.currentTime;
+              const osc = ctx.createOscillator();
+              const bp = ctx.createBiquadFilter();
+              const g = ctx.createGain();
+              osc.type = 'sawtooth';
+              osc.frequency.setValueAtTime(radioMelody[radioNoteIdx % radioMelody.length], now);
+              bp.type = 'bandpass';
+              bp.frequency.value = 1150;
+              bp.Q.value = 3.2; // Vintage tinny AM radio EQ!
+              g.gain.setValueAtTime(0.0001, now);
+              g.gain.linearRampToValueAtTime(0.065 * atten, now + 0.03);
+              g.gain.exponentialRampToValueAtTime(0.0008, now + 0.5);
+              osc.connect(bp);
+              bp.connect(g);
+              g.connect(ctx.destination);
+              osc.start(now);
+              osc.stop(now + 0.52);
+            }
+            radioNoteIdx++;
+          }
+        }
+      }
+    },
+  };
+  doors.push(dinerRadioDoor);
+
+  // Exact Sittable Diner Booth Seats resting squarely ON the Booth #2 vinyl cushions (x=3.12 & x=4.78, z=3.15)!
+  // Bench cushion top is at FLOOR_Y + 0.42 -> eyePos at FLOOR_Y + 1.18 puts hips flush on cushion!
+  const boothLeftW = toWorld(3.12, 3.15);
+  const boothRightW = toWorld(4.78, 3.15);
+  const boothExitW = toWorld(3.95, 1.85);
+  const boothSeats = [
+    {
+      id: 'diner_booth_west',
+      label: 'Diner Booth (Left Bench)',
+      eyePos: new THREE.Vector3(boothLeftW.x, baseY + FLOOR_Y + 1.18, boothLeftW.z),
+      exitPos: new THREE.Vector3(boothExitW.x, baseY + FLOOR_Y, boothExitW.z),
+      forwardYaw: (lm.rotY || 0) - Math.PI * 0.5, // Facing East toward booth table
+    },
+    {
+      id: 'diner_booth_east',
+      label: 'Diner Booth (Right Bench)',
+      eyePos: new THREE.Vector3(boothRightW.x, baseY + FLOOR_Y + 1.18, boothRightW.z),
+      exitPos: new THREE.Vector3(boothExitW.x, baseY + FLOOR_Y, boothExitW.z),
+      forwardYaw: (lm.rotY || 0) + Math.PI * 0.5, // Facing West toward booth table
+    },
+  ];
+  const boothPromptW = toWorld(3.95, 2.35);
+  doors.push({
+    id: 'diner_booth_sit',
+    label: 'Diner Booth',
+    isVehicleSeat: true,
+    isOpen: false,
+    chime: false,
+    worldPos: new THREE.Vector3(boothPromptW.x, baseY + FLOOR_Y + 0.85, boothPromptW.z),
+    getPromptText(ctrl) {
+      return ctrl?.seatedVehicle?.seats === boothSeats ? 'Stand Up from Booth' : 'Sit in Diner Booth';
+    },
+    toggle(ctrlArg) {
+      const ctrl = ctrlArg || window.__FROM_WORLD__?.controller;
+      if (!ctrl?.enterSeat) return false;
+      if (ctrl.seatedVehicle?.seats === boothSeats) {
+        ctrl.exitSeat();
+        return false;
+      }
+      ctrl.enterSeat({ seats: boothSeats, seatIndex: 0, currentSeat: boothSeats[0] });
+      return true;
+    },
+    update() {},
+  });
+
   // =========================================================================
   // 8. DEDICATED INTERIOR WARM LIGHTING
   // =========================================================================
@@ -1022,7 +1166,7 @@ export function buildExactDiner(lm, baseY, textures) {
         }
       }
       for (let i = 0; i < doors.length; i++) {
-        doors[i].update(dt);
+        doors[i].update?.(dt, cameraPos);
       }
 
       const isNight = timeMode === 'night';

@@ -307,7 +307,7 @@ export function buildExactPostOffice(lm, baseY, textures) {
       const lx = dx * cosR - dz * sinR;
       const lz = dx * sinR + dz * cosR;
       if (lx >= -7.0 && lx <= 7.0 && lz >= -4.95 && lz <= 5.05) {
-        return baseY + FLOOR_Y;
+        return [baseY + FLOOR_Y, baseY + FLOOR_Y + 3.45];
       }
       if (lx >= -3.0 && lx <= -0.6 && lz > 5.05 && lz <= 6.4) {
         const t = Math.max(0, Math.min(1, 1 - (lz - 5.05) / 1.35));

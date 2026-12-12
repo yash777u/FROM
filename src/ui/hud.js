@@ -173,10 +173,11 @@ export async function toggleFullscreenMode() {
 }
 
 export class TownHUD {
-  constructor({ controller, atmosphere, soundscape, onQualityChange }) {
+  constructor({ controller, atmosphere, soundscape, talismans = null, onQualityChange }) {
     this.controller = controller;
     this.atmosphere = atmosphere;
     this.soundscape = soundscape;
+    this.talismans = talismans;
     this.onQualityChange = onQualityChange;
 
     this.hudTop = document.getElementById('hud-top');
@@ -190,7 +191,11 @@ export class TownHUD {
     this.fullmapCanvas = document.getElementById('fullmap-canvas');
     this.fullmapCtx = this.fullmapCanvas.getContext('2d');
     this.mapModal = document.getElementById('map-modal');
+    this.settingsModal = document.getElementById('settings-modal');
     this.pinsLayer = document.getElementById('pins-layer');
+    this.settingsOpen = false;
+    this.showDevBar = true;
+    this.showFps = true;
 
     const isTouch =
       'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 820;
@@ -380,10 +385,139 @@ export class TownHUD {
 
     // Ambient Audio button
     const audioBtn = document.getElementById('btn-audio');
-    audioBtn.addEventListener('click', () => {
-      const on = this.soundscape.toggle();
-      audioBtn.textContent = on ? 'Sound: On' : 'Sound: Off';
-      audioBtn.classList.toggle('active', on);
+    const setSfxBtn = document.getElementById('set-sfx-btn');
+    const syncSfx = (on) => {
+      if (audioBtn) {
+        audioBtn.textContent = on ? 'Sound: On' : 'Sound: Off';
+        audioBtn.classList.toggle('active', on);
+      }
+      if (setSfxBtn) {
+        setSfxBtn.textContent = on ? 'SFX: On' : 'SFX: Off';
+        setSfxBtn.classList.toggle('active', on);
+      }
+    };
+    audioBtn?.addEventListener('click', () => syncSfx(this.soundscape.toggle()));
+    setSfxBtn?.addEventListener('click', () => syncSfx(this.soundscape.toggle()));
+
+    // Settings & Developer Settings Modal
+    const renderDevTalismans = () => {
+      const listEl = document.getElementById('dev-talisman-list');
+      if (!listEl || !this.talismans) return;
+      const items = this.talismans.getDevLocations();
+      listEl.innerHTML = '';
+      for (const item of items) {
+        const row = document.createElement('div');
+        row.className = 'dev-tal-item';
+        row.innerHTML = `
+          <div class="dev-tal-meta">
+            <span>❖ ${item.label}</span>
+            <span class="dev-tal-coords">X ${item.x} · Z ${item.z} · ${item.status}</span>
+          </div>
+        `;
+        const goBtn = document.createElement('button');
+        goBtn.className = 'tool-btn';
+        goBtn.type = 'button';
+        goBtn.textContent = 'Go';
+        goBtn.addEventListener('click', () => {
+          this.controller.teleportTo(item.x, item.z + 2.2, 0);
+          toggleSettings(false);
+        });
+        row.appendChild(goBtn);
+        listEl.appendChild(row);
+      }
+    };
+    const toggleSettings = (force) => {
+      this.settingsOpen = typeof force === 'boolean' ? force : !this.settingsOpen;
+      this.settingsModal?.classList.toggle('modal-hidden', !this.settingsOpen);
+      this.controller.setModalOpen(this.settingsOpen || this.mapOpen);
+      if (this.settingsOpen) renderDevTalismans();
+    };
+    document.getElementById('btn-settings')?.addEventListener('click', () => toggleSettings(true));
+    document.getElementById('close-settings-btn')?.addEventListener('click', () => toggleSettings(false));
+    document.getElementById('settings-backdrop')?.addEventListener('click', () => toggleSettings(false));
+
+    // FROM Theme Music toggle & live volume sliders
+    const musicBtn = document.getElementById('set-music-btn');
+    const syncMusic = (on) => {
+      if (musicBtn) {
+        musicBtn.textContent = on ? 'Music: On' : 'Music: Off';
+        musicBtn.classList.toggle('active', on);
+      }
+    };
+    const musicVolEl = document.getElementById('set-music-vol');
+    const musicVolVal = document.getElementById('set-music-vol-val');
+    if (musicVolEl && this.soundscape) {
+      const initPct = Math.round((this.soundscape.musicVolume ?? 0.45) * 100);
+      musicVolEl.value = String(initPct);
+      if (musicVolVal) musicVolVal.textContent = `${initPct}%`;
+      musicVolEl.addEventListener('input', () => {
+        const pct = Number(musicVolEl.value);
+        this.soundscape.setMusicVolume(pct / 100);
+        if (musicVolVal) musicVolVal.textContent = `${pct}%`;
+      });
+    }
+    const sfxVolEl = document.getElementById('set-sfx-vol');
+    const sfxVolVal = document.getElementById('set-sfx-vol-val');
+    if (sfxVolEl && this.soundscape) {
+      const initPct = Math.round((this.soundscape.sfxVolume ?? 0.65) * 100);
+      sfxVolEl.value = String(initPct);
+      if (sfxVolVal) sfxVolVal.textContent = `${initPct}%`;
+      sfxVolEl.addEventListener('input', () => {
+        const pct = Number(sfxVolEl.value);
+        this.soundscape.setSfxVolume(pct / 100);
+        if (sfxVolVal) sfxVolVal.textContent = `${pct}%`;
+      });
+    }
+    musicBtn?.addEventListener('click', () => syncMusic(this.soundscape.toggleMusic()));
+
+    // Perspective toggle inside Settings
+    const setPerspBtn = document.getElementById('set-persp-btn');
+    const prevPerspCb = this.controller.onPerspectiveChange;
+    this.controller.onPerspectiveChange = (p) => {
+      prevPerspCb?.(p);
+      if (setPerspBtn) {
+        setPerspBtn.textContent = p === 'third' ? '3rd Person' : '1st Person';
+        setPerspBtn.classList.toggle('active', p === 'third');
+      }
+    };
+    setPerspBtn?.addEventListener('click', () => this.controller.togglePerspective());
+
+    // Developer Toolbar visibility toggle
+    const devBarBtn = document.getElementById('set-devbar-btn');
+    devBarBtn?.addEventListener('click', () => {
+      this.showDevBar = !this.showDevBar;
+      document.querySelectorAll('.dev-group').forEach((g) => g.classList.toggle('dev-hidden', !this.showDevBar));
+      devBarBtn.textContent = this.showDevBar ? 'Visible' : 'Hidden';
+      devBarBtn.classList.toggle('active', this.showDevBar);
+    });
+
+    // Developer FPS & Coords overlay toggle
+    const fpsSetBtn = document.getElementById('set-fps-btn');
+    fpsSetBtn?.addEventListener('click', () => {
+      this.showFps = !this.showFps;
+      if (this.fpsEl) this.fpsEl.style.display = this.showFps ? '' : 'none';
+      if (this.zoneCoordsEl) this.zoneCoordsEl.style.display = this.showFps ? '' : 'none';
+      fpsSetBtn.textContent = this.showFps ? 'Visible' : 'Hidden';
+      fpsSetBtn.classList.toggle('active', this.showFps);
+    });
+
+    // Sync Pins & Quality inside Settings modal
+    const setPinsBtn = document.getElementById('set-pins-btn');
+    const syncPins = () => {
+      if (setPinsBtn) {
+        setPinsBtn.textContent = this.showPins ? 'On' : 'Off';
+        setPinsBtn.classList.toggle('active', this.showPins);
+      }
+    };
+    syncPins();
+    setPinsBtn?.addEventListener('click', () => {
+      pinsBtn?.click();
+      syncPins();
+    });
+    const setQualBtn = document.getElementById('set-quality-btn');
+    setQualBtn?.addEventListener('click', () => {
+      qualBtn?.click();
+      if (setQualBtn && qualBtn) setQualBtn.textContent = qualBtn.textContent;
     });
 
     // Minimap & Modal triggers

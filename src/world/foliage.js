@@ -31,21 +31,73 @@ function isNearLandmark(x, z) {
 }
 
 /**
- * Creates a merged multi-lobe organic bush BufferGeometry for rich jungle undergrowth.
+ * Procedural alpha-cutout leafy branch/foliage cluster texture so bushes look genuinely leafy
+ * and soft (NEVER like faceted green rocks!).
+ */
+function createLeafyBushTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 128, 128);
+
+  // Subtle dark woody stems radiating upward
+  ctx.strokeStyle = '#332b20';
+  ctx.lineWidth = 3;
+  for (const [x1, y1, x2, y2] of [
+    [64, 126, 64, 24],
+    [64, 112, 28, 42],
+    [64, 110, 100, 44],
+    [64, 86, 22, 68],
+    [64, 84, 106, 70],
+  ]) {
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+
+  // Dense overlapping organic oval leaves with natural light/shadow variation
+  const leafColors = ['#2f4926', '#3d5e2f', '#4b7037', '#273d20', '#587c3e'];
+  for (let i = 0; i < 68; i++) {
+    const ang = (i * 2.39996) % (Math.PI * 2);
+    const rad = Math.sqrt((i + 1) / 68) * 52;
+    const lx = 64 + Math.cos(ang) * rad * 1.05;
+    const ly = 64 + Math.sin(ang) * rad * 0.92;
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(ang + (i % 3) * 0.35);
+    ctx.fillStyle = leafColors[i % leafColors.length];
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 11 + (i % 4) * 2.5, 5.5 + (i % 3) * 1.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Creates a merged multi-card leafy bush BufferGeometry (crisscrossed angled foliage fronds)
+ * so bushes read clearly as natural leafy shrubs rather than faceted rock blobs.
  */
 function createClusterBushGeometry() {
   const parts = [];
-  const specs = [
-    { r: 0.72, sx: 1.15, sy: 0.85, sz: 1.1, x: 0, y: 0.58, z: 0 },
-    { r: 0.56, sx: 1.0, sy: 0.82, sz: 0.95, x: -0.52, y: 0.42, z: 0.25 },
-    { r: 0.54, sx: 0.95, sy: 0.8, sz: 1.05, x: 0.48, y: 0.44, z: -0.22 },
-    { r: 0.48, sx: 1.0, sy: 0.78, sz: 0.9, x: 0.12, y: 0.38, z: 0.52 },
-    { r: 0.46, sx: 0.95, sy: 0.88, sz: 0.95, x: -0.18, y: 0.76, z: -0.18 },
+  const cardSpecs = [
+    { w: 1.55, h: 1.35, ry: 0.0, rx: 0.08, y: 0.62, x: 0, z: 0 },
+    { w: 1.55, h: 1.35, ry: Math.PI / 3, rx: -0.1, y: 0.62, x: 0.04, z: -0.04 },
+    { w: 1.55, h: 1.35, ry: (Math.PI * 2) / 3, rx: 0.1, y: 0.62, x: -0.04, z: 0.04 },
+    { w: 1.25, h: 1.05, ry: 0.52, rx: 0.38, y: 0.52, x: 0.28, z: 0.18 },
+    { w: 1.25, h: 1.05, ry: 2.62, rx: 0.38, y: 0.52, x: -0.28, z: -0.16 },
+    { w: 1.25, h: 1.05, ry: 4.71, rx: 0.35, y: 0.52, x: 0.0, z: -0.28 },
   ];
-  for (const s of specs) {
-    let g = new THREE.DodecahedronGeometry(s.r, 1);
+  for (const s of cardSpecs) {
+    let g = new THREE.PlaneGeometry(s.w, s.h);
     if (g.index) g = g.toNonIndexed();
-    g.scale(s.sx, s.sy, s.sz);
+    g.rotateX(s.rx);
+    g.rotateY(s.ry);
     g.translate(s.x, s.y, s.z);
     parts.push(g);
   }
@@ -89,20 +141,16 @@ function createFernClumpGeometry() {
 }
 
 /**
- * Creates a low spreading bramble / scrub bush geometry for forest edges & undergrowth.
+ * Creates a low spreading leafy bramble / scrub bush geometry (crossed foliage cards, not rock blobs).
  */
 function createSpreadingShrubGeometry() {
   const parts = [];
-  const specs = [
-    { r: 0.65, sx: 1.35, sy: 0.65, sz: 1.2, x: 0, y: 0.35, z: 0 },
-    { r: 0.5, sx: 1.15, sy: 0.6, sz: 1.1, x: 0.55, y: 0.28, z: 0.3 },
-    { r: 0.48, sx: 1.1, sy: 0.58, sz: 1.15, x: -0.52, y: 0.26, z: -0.25 },
-  ];
-  for (const s of specs) {
-    let g = new THREE.DodecahedronGeometry(s.r, 0);
+  for (let i = 0; i < 4; i++) {
+    let g = new THREE.PlaneGeometry(1.45, 0.82);
     if (g.index) g = g.toNonIndexed();
-    g.scale(s.sx, s.sy, s.sz);
-    g.translate(s.x, s.y, s.z);
+    g.rotateX(0.28);
+    g.rotateY((i * Math.PI) / 4);
+    g.translate(0, 0.38, 0);
     parts.push(g);
   }
   const merged = mergeGeometries(parts, false);
@@ -121,9 +169,9 @@ export function buildForestAndFoliage(quality = 'high') {
 
   const rand = seededRand(90210);
   const targetTrees = quality === 'low' ? 1150 : 2100;
-  const targetJungleBushes = quality === 'low' ? 950 : 1850;
+  const targetJungleBushes = quality === 'low' ? 1250 : 2400;
   const targetFerns = quality === 'low' ? 650 : 1350;
-  const targetScrub = quality === 'low' ? 420 : 820;
+  const targetScrub = quality === 'low' ? 620 : 1180;
   const targetRocks = quality === 'low' ? 140 : 260;
 
   const foliageColliders = [];
@@ -231,9 +279,16 @@ export function buildForestAndFoliage(quality = 'high') {
 
   group.add(trunks, t1, t2, t3);
 
-  // 1) Dense Multi-Lobe Jungle & Forest Bushes across the entire jungle perimeter & interior groves
+  // 1) Dense Multi-Tier Leafy Jungle Bushes (alpha-cutout leafy sprigs, NEVER rock-like!)
+  const leafyBushTex = createLeafyBushTexture();
   const jungleBushGeo = createClusterBushGeometry();
-  const jungleBushMat = new THREE.MeshStandardMaterial({ color: 0x354a2b, roughness: 0.94 });
+  const jungleBushMat = new THREE.MeshStandardMaterial({
+    map: leafyBushTex,
+    color: 0xdbe8ce,
+    alphaTest: 0.38,
+    roughness: 0.9,
+    side: THREE.DoubleSide,
+  });
   const jungleBushList = [];
 
   for (let a = 0; a < targetJungleBushes * 8 && jungleBushList.length < targetJungleBushes; a++) {
@@ -251,21 +306,30 @@ export function buildForestAndFoliage(quality = 'high') {
     } else if (clearing < 0.25) {
       prob = 0.95; // Thick jungle undergrowth
     } else if (clearing < 0.65) {
-      prob = 0.42 * (1 - clearing); // Forest border bushes
+      prob = 0.52 * (1 - clearing * 0.65); // Lush forest border bushes
     } else {
-      prob = 0.025; // Occasional yard/meadow bush
+      prob = 0.085; // Varied bushes dotting meadows, Colony Hill & town verges
     }
     if (rand() > prob) continue;
 
     const y = getTerrainHeight(x, z);
-    const baseScale = 0.72 + rand() * 0.95;
+    // 3 distinct bush height/length tiers: low creeping (0.4-0.8), medium hedgerow (1.0-1.7), tall wild thicket (1.9-2.8)
+    const tier = rand();
+    const hScale =
+      tier < 0.35
+        ? 0.42 + rand() * 0.38
+        : tier < 0.78
+        ? 0.95 + rand() * 0.75
+        : 1.75 + rand() * 1.05;
+    const wScale = 0.65 + rand() * 1.45;
+    const dScale = 0.65 + rand() * 1.45;
     jungleBushList.push({
       x,
       y,
       z,
-      sx: baseScale * (0.85 + rand() * 0.4),
-      sy: baseScale * (0.75 + rand() * 0.45),
-      sz: baseScale * (0.85 + rand() * 0.4),
+      sx: wScale,
+      sy: hScale,
+      sz: dScale,
       ry: rand() * Math.PI * 2,
       shade: 0.72 + rand() * 0.48,
       warmth: rand() * 0.14,
@@ -342,9 +406,15 @@ export function buildForestAndFoliage(quality = 'high') {
   ferns.instanceColor.needsUpdate = true;
   group.add(ferns);
 
-  // 3) Low Spreading Meadow-Edge & Trailside Scrub Bushes
+  // 3) Low Spreading Meadow-Edge & Trailside Leafy Scrub Bushes
   const shrubGeo = createSpreadingShrubGeometry();
-  const shrubMat = new THREE.MeshStandardMaterial({ color: 0x455534, roughness: 0.95 });
+  const shrubMat = new THREE.MeshStandardMaterial({
+    map: leafyBushTex,
+    color: 0xcfdcb8,
+    alphaTest: 0.38,
+    roughness: 0.92,
+    side: THREE.DoubleSide,
+  });
   const shrubList = [];
 
   for (let a = 0; a < targetScrub * 6 && shrubList.length < targetScrub; a++) {
@@ -415,10 +485,10 @@ export function buildForestAndFoliage(quality = 'high') {
     foliageColliders.push({
       x: r.x,
       z: r.z,
-      hx: Math.max(0.32, r.sx * 0.65),
-      hz: Math.max(0.32, r.sz * 0.65),
+      hx: Math.max(0.46, r.sx * 0.86),
+      hz: Math.max(0.46, r.sz * 0.86),
       rotY: r.ry,
-      maxY: r.y + Math.max(0.65, r.sy * 0.95),
+      maxY: r.y + Math.max(1.05, r.sy * 1.15),
     });
   }
   rocks.instanceMatrix.needsUpdate = true;

@@ -141,6 +141,34 @@ export class PlayerCharacter {
     this.rightShoulder = rightArm.shoulder;
     this.rightElbow = rightArm.elbow;
 
+    // Handheld Flashlight / Torch mounted in Character's Right Hand (visible when Light / Night mode is ON!)
+    this.torchGroup = new THREE.Group();
+    this.torchGroup.position.set(0, -0.27, -0.04);
+    const torchMetalMat = new THREE.MeshStandardMaterial({ color: 0x1b1f22, roughness: 0.45, metalness: 0.72 });
+    const torchLensMat = new THREE.MeshStandardMaterial({
+      color: 0xfff6dc,
+      emissive: 0xffd27d,
+      emissiveIntensity: 2.6,
+      roughness: 0.15,
+    });
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.024, 0.24, 8), torchMetalMat);
+    barrel.rotation.x = Math.PI * 0.5;
+    barrel.position.set(0, 0, -0.06);
+    this.torchGroup.add(barrel);
+    const bezel = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.028, 0.06, 8), torchMetalMat);
+    bezel.rotation.x = Math.PI * 0.5;
+    bezel.position.set(0, 0, -0.19);
+    this.torchGroup.add(bezel);
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.015, 8), torchLensMat);
+    lens.rotation.x = Math.PI * 0.5;
+    lens.position.set(0, 0, -0.22);
+    this.torchGroup.add(lens);
+    this.torchLens = new THREE.Object3D();
+    this.torchLens.position.set(0, 0, -0.25);
+    this.torchGroup.add(this.torchLens);
+    this.torchGroup.visible = false;
+    this.rightElbow.add(this.torchGroup);
+
     // Legs helper (hip -> thigh -> knee -> shin + boot)
     const buildLeg = (side) => {
       const hip = new THREE.Group();
@@ -196,6 +224,11 @@ export class PlayerCharacter {
     this.root.visible = v;
   }
 
+  getTorchWorldPosition(target = new THREE.Vector3()) {
+    this.root.updateMatrixWorld(true);
+    return this.torchLens.getWorldPosition(target);
+  }
+
   /**
    * Updates character world transform & full procedural skeletal pose.
    */
@@ -211,11 +244,14 @@ export class PlayerCharacter {
       verticalSpeed,
       airborne,
       velY,
+      flashlightOn,
       seated,
       seatLabel,
       seatForwardYaw,
       seatEyePos,
     } = state;
+
+    this.torchGroup.visible = !!flashlightOn && !seated;
 
     this.idleTime += dt;
     if (this.actionTimer > 0) {
@@ -237,19 +273,19 @@ export class PlayerCharacter {
     let lElbX = 0.14, rElbX = 0.14;
 
     if (seated && seatEyePos) {
-      // Position character cleanly inside the vehicle seat (eye is ~0.72m above seated hips!)
-      this.root.position.set(seatEyePos.x, seatEyePos.y - 1.32, seatEyePos.z);
+      // Position character cleanly inside the cabin so head stays strictly below roof AND boots rest on floorboard!
+      this.root.position.set(seatEyePos.x, seatEyePos.y - 1.36, seatEyePos.z);
       const carYaw = seatForwardYaw ?? yaw;
-      this.facingYaw = dampAngle(this.facingYaw, carYaw, 14, dt);
+      this.facingYaw = carYaw;
       this.root.rotation.y = this.facingYaw;
 
-      hipY = 0.56;
-      torsoPitch = -0.08;
-      // Thighs forward (+X rotates leg forward toward -Z), knees bent back (-X)
-      lHipX = 1.48;
-      rHipX = 1.48;
-      lKneeX = -1.42;
-      rKneeX = -1.42;
+      hipY = 0.62;
+      torsoPitch = -0.06;
+      // Thighs angled slightly forward-up (+1.62) & knees tucked (-1.15) so boots stay strictly inside cabin floor!
+      lHipX = 1.62;
+      rHipX = 1.62;
+      lKneeX = -1.15;
+      rKneeX = -1.15;
 
       const isDriver = (seatLabel || '').toLowerCase().includes('driver');
       if (isDriver) {
@@ -374,6 +410,14 @@ export class PlayerCharacter {
       }
 
       headPitch = Math.max(-0.42, Math.min(0.42, pitch * 0.55));
+    }
+
+    // Hold handheld torch / flashlight forward in right hand when turned on!
+    if (flashlightOn && !seated && !(this.actionType && this.actionTimer > 0)) {
+      const aimPitch = Math.max(-0.55, Math.min(0.65, pitch * 0.72));
+      rShX = 1.18 + aimPitch;
+      rShZ = -0.06;
+      rElbX = 0.36;
     }
 
     // Layer upper-body interaction animation (curtains, drawers, doors) cleanly on top!

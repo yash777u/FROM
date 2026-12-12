@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { DEFAULT_SPAWN, WORLD_HALF } from '../data/townLayout.js';
 import { getTerrainHeight } from '../world/terrain.js';
+import { applyFromWorldLoop, triggerFromLoopEffect } from '../world/fromLoop.js';
 
 const EYE_HEIGHT = 1.72;
 const WALK_SPEED = 6.2;
@@ -25,6 +26,7 @@ export class PlayerController {
     this.floorZones = floorZones;
     this._cellSize = 16;
     this._colliderGrid = new Map();
+    this._dynamicColliders = [];
     this._buildColliderGrid();
 
     this.isTouchDevice =
@@ -32,6 +34,7 @@ export class PlayerController {
 
     this.mode = 'walk'; // 'walk' | 'drone' | 'aerial'
     this.viewPerspective = 'third'; // 'third' | 'first'
+    this._smoothCamDist = 3.25;
     this.character = null;
     this.currentMoveSpeed = 0;
     this.currentVerticalSpeed = 0;
@@ -40,6 +43,9 @@ export class PlayerController {
     this.grounded = true;
     this.coyoteTime = 0;
     this.seatedVehicle = null;
+    this.health = 100;
+    this.maxHealth = 100;
+    this.isDead = false;
     this.active = false;
     this.modalOpen = false;
 
@@ -63,13 +69,14 @@ export class PlayerController {
     this.touchSprint = false;
     this.touchUp = false;
     this.touchDown = false;
+    this.vehInput = { gas: false, rev: false, left: false, right: false, brake: false };
     this.mouseDragging = false;
     this.lastPointer = { x: 0, y: 0 };
     this.lookTouchId = null;
     this.aerialTouches = new Map();
     this.prevPinchDist = 0;
 
-    // Player-attached flashlight kept visible=true (intensity 0 when off) so toggling never recompiles GLSL shaders!
+    // Player-attached flashlight + warm interior car cabin dome light (always visible=true so zero shader recompile!)
     this.flashlightOn = false;
     this.flashlight = new THREE.SpotLight(0xfff1d6, 0, 72, Math.PI / 5.4, 0.48, 1.35);
     this.flashlight.castShadow = false;
@@ -77,18 +84,25 @@ export class PlayerController {
     this.flashlightTarget = new THREE.Object3D();
     this.flashlight.target = this.flashlightTarget;
 
+    this.cabinLight = new THREE.PointLight(0xffdfb0, 0, 5.2, 1.45);
+    this.cabinLight.castShadow = false;
+    this.cabinLight.visible = true;
+
     this.onModeChange = null;
     this.onPerspectiveChange = null;
     this.onFlashlightChange = null;
     this.onToggleMap = null;
+    this.onPlayerDeath = null;
 
     this._bindEvents();
+    this._updateHealthHUD();
     this._syncCamera();
   }
 
   attachLights(scene) {
     scene.add(this.flashlight);
     scene.add(this.flashlightTarget);
+    scene.add(this.cabinLight);
   }
 
   attachCharacter(character) {
@@ -98,8 +112,68 @@ export class PlayerController {
 
   _syncCharacterVisibility() {
     if (!this.character) return;
-    const showChar = this.mode === 'walk' && this.viewPerspective === 'third';
+    const showChar = !this.isDead && this.mode === 'walk' && this.viewPerspective === 'third';
     this.character.setVisible(showChar);
+  }
+
+  _updateHealthHUD() {
+    const fill = document.getElementById('player-hp-fill');
+    const text = document.getElementById('player-hp-text');
+    const pct = Math.max(0, Math.min(100, (this.health / this.maxHealth) * 100));
+    if (fill) {
+      fill.style.width = `${pct.toFixed(1)}%`;
+      fill.style.background =
+        pct <= 0 ? '#7a1614' : pct < 30 ? '#e0483e' : pct < 60 ? '#e8a848' : '#4ec978';
+    }
+    if (text) {
+      text.textContent = this.isDead ? 'DEAD' : `HP ${Math.ceil(this.health)}`;
+      text.classList.toggle('low', pct < 35);
+    }
+  }
+
+  damagePlayer(amount, cause = 'Injury') {
+    if (this.isDead || this.mode !== 'walk' || amount <= 0) return;
+    this.health = Math.max(0, this.health - amount);
+    this._updateHealthHUD();
+
+    const vig = document.getElementById('damage-vignette');
+    if (vig) {
+      vig.classList.add('hit');
+      clearTimeout(this._vigTimer);
+      this._vigTimer = setTimeout(() => vig.classList.remove('hit'), 260);
+    }
+
+    if (this.health <= 0) {
+      this.isDead = true;
+      if (this.seatedVehicle) this.exitSeat();
+      if (document.pointerLockElement === this.canvas) {
+        document.exitPointerLock?.();
+      }
+      this._syncCharacterVisibility();
+      this._updateHealthHUD();
+      const footY = this.getWalkableHeight(this.pos.x, this.pos.z, this.logicalFootY + 0.5);
+      this.logicalFootY = footY;
+      this.pitch = -0.58;
+      if (this.onPlayerDeath) {
+        this.onPlayerDeath({
+          x: this.pos.x,
+          footY,
+          z: this.pos.z,
+          yaw: this.yaw,
+          cause,
+        });
+      }
+    }
+  }
+
+  respawnPlayer() {
+    this.health = this.maxHealth;
+    this.isDead = false;
+    this.velY = 0;
+    this.grounded = true;
+    this.teleportTo(DEFAULT_SPAWN.x, DEFAULT_SPAWN.z, DEFAULT_SPAWN.yaw);
+    this._syncCharacterVisibility();
+    this._updateHealthHUD();
   }
 
   togglePerspective(force) {
@@ -107,9 +181,14 @@ export class PlayerController {
       force === 'first' || force === 'third'
         ? force
         : this.viewPerspective === 'third'
-        ? 'first'
-        : 'third';
+          ? 'first'
+          : 'third';
     this.viewPerspective = next;
+    // Reset pitch to level windshield horizon when switching into 1st-person inside a car
+    if (this.seatedVehicle?.vehicleLights) {
+      this.pitch = next === 'first' ? -0.02 : -0.2;
+      this.yaw = this.seatedVehicle.currentSeat?.forwardYaw ?? this.yaw;
+    }
     this._syncCharacterVisibility();
     this._updateControlVisibility();
     this._syncCamera();
@@ -146,7 +225,12 @@ export class PlayerController {
     const seat = seatState.currentSeat;
     this.pos.copy(seat.eyePos);
     this.yaw = seat.forwardYaw;
-    this.pitch = -0.04;
+    // Level windshield horizon in 1st-person cockpit, slightly downward chase angle in 3rd-person!
+    this.pitch = seatState.vehicleLights
+      ? this.viewPerspective === 'first'
+        ? -0.02
+        : -0.2
+      : -0.04;
     this.bobPhase = 0;
     this._updateControlVisibility();
     this._syncCamera();
@@ -166,11 +250,27 @@ export class PlayerController {
   exitSeat() {
     if (!this.seatedVehicle) return;
     const seat = this.seatedVehicle.currentSeat;
+    const vehPos = this.seatedVehicle.vehicleGroup?.position;
+    this.seatedVehicle.vehicleLights?.setInteriorGlow?.(false);
     this.seatedVehicle = null;
     if (seat?.exitPos) {
-      const ground = this.getWalkableHeight(seat.exitPos.x, seat.exitPos.z, seat.exitPos.y + 0.6);
-      this.logicalFootY = ground;
-      this.pos.set(seat.exitPos.x, ground + EYE_HEIGHT, seat.exitPos.z);
+      let ex = seat.exitPos.x;
+      let ez = seat.exitPos.z;
+      const groundHint = seat.exitPos.y + 0.6;
+      const ground = this.getWalkableHeight(ex, ez, groundHint);
+      // If driver-side exit is blocked by a wall/rock/other car, try opposite side & resolve collisions!
+      if (this._pointHitsCollider(ex, ez, ground, 0.32) && vehPos) {
+        const altX = 2 * vehPos.x - ex;
+        const altZ = 2 * vehPos.z - ez;
+        if (!this._pointHitsCollider(altX, altZ, ground, 0.32)) {
+          ex = altX;
+          ez = altZ;
+        }
+      }
+      const resolved = this._resolveCollisions(ex, ez, ground);
+      const finalGround = this.getWalkableHeight(resolved.x, resolved.z, ground + 0.6);
+      this.logicalFootY = finalGround;
+      this.pos.set(resolved.x, finalGround + EYE_HEIGHT, resolved.z);
     }
     this._updateControlVisibility();
     this._syncCamera();
@@ -209,6 +309,13 @@ export class PlayerController {
   }
 
   toggleFlashlight(forceState) {
+    // When seated inside ANY car, [F] / Torch toggles that car's Headlights & Taillights!
+    if (this.seatedVehicle?.vehicleLights) {
+      const on = this.seatedVehicle.vehicleLights.toggle(forceState);
+      this.flashlight.intensity = on ? 120 : 0;
+      if (this.onFlashlightChange) this.onFlashlightChange(on);
+      return;
+    }
     this.flashlightOn = typeof forceState === 'boolean' ? forceState : !this.flashlightOn;
     this.flashlight.intensity = this.flashlightOn ? 75 : 0;
     if (this.onFlashlightChange) this.onFlashlightChange(this.flashlightOn);
@@ -233,6 +340,33 @@ export class PlayerController {
     }
     if (!terrainSuppressed || candidates.length === 0) {
       candidates.push(getTerrainHeight(x, z));
+    }
+
+    // Standable furniture surfaces (beds, tables, counters tagged with surfTopY)
+    const cs = this._cellSize;
+    const gx = Math.floor(x / cs);
+    const gz = Math.floor(z / cs);
+    const bucket = this._colliderGrid.get((gx + 512) * 1024 + (gz + 512));
+    if (bucket) {
+      for (let i = 0; i < bucket.length; i++) {
+        const c = bucket[i];
+        if (c.surfTopY === undefined) continue;
+        const rawDx = x - c.x;
+        const rawDz = z - c.z;
+        const hx = Math.max(0.14, c.hx) + 0.16;
+        const hz = Math.max(0.14, c.hz) + 0.16;
+        let inside = false;
+        if (c.rotY && Math.abs(c.rotY) > 0.01) {
+          const cos = Math.cos(c.rotY);
+          const sin = Math.sin(c.rotY);
+          const lx = rawDx * cos - rawDz * sin;
+          const lz = rawDx * sin + rawDz * cos;
+          inside = Math.abs(lx) <= hx && Math.abs(lz) <= hz;
+        } else {
+          inside = Math.abs(rawDx) <= hx && Math.abs(rawDz) <= hz;
+        }
+        if (inside) candidates.push(c.surfTopY);
+      }
     }
 
     const maxStepUp = currentFootY + 1.15;
@@ -308,8 +442,10 @@ export class PlayerController {
       desktopHint?.classList.remove('hidden');
       if (desktopHint) {
         if (this.mode === 'walk' && this.seatedVehicle?.currentSeat) {
-          desktopHint.textContent =
-            `Seated in ${this.seatedVehicle.currentSeat.label} · Drag/mouse look · V 1st/3rd view · Q switch seat · E exit car`;
+          const isDriver = !!(this.seatedVehicle.vehicleDriver && this.seatedVehicle.currentSeat.isDriver);
+          desktopHint.textContent = isDriver
+            ? `Driving ${this.seatedVehicle.currentSeat.label} · W/S Gas/Rev · A/D Steer · Space Drift/Brake · H Horn · F Lights · E Exit`
+            : `Seated in ${this.seatedVehicle.currentSeat.label} · Drag/mouse look · V 1st/3rd · F Car Lights · Q Switch Seat · E Exit`;
         } else if (this.mode === 'walk') {
           desktopHint.textContent =
             'Drag/dbl-click look · WASD move · Space jump · V 1st/3rd · E interact · Shift sprint · F light · M map';
@@ -338,6 +474,10 @@ export class PlayerController {
 
       if (code === 'KeyF') {
         this.toggleFlashlight();
+        return;
+      }
+      if (code === 'KeyH' && this.mode === 'walk' && this.seatedVehicle?.vehicleDriver) {
+        this.seatedVehicle.vehicleDriver.honk?.();
         return;
       }
       if (code === 'KeyV' && this.mode === 'walk') {
@@ -672,6 +812,80 @@ export class PlayerController {
         this.jump();
       });
     }
+
+    // Bind On-Screen Driving Control Buttons (Pointer events -> 100% reliable on Mouse & Touch!)
+    const bindHold = (id, key) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const setOn = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.vehInput[key] = true;
+        el.classList.add('active');
+      };
+      const setOff = () => {
+        this.vehInput[key] = false;
+        el.classList.remove('active');
+      };
+      el.addEventListener('pointerdown', setOn);
+      el.addEventListener('pointerup', setOff);
+      el.addEventListener('pointerleave', setOff);
+      el.addEventListener('pointercancel', setOff);
+    };
+    window.addEventListener('pointerup', () => {
+      this.vehInput.gas = false;
+      this.vehInput.rev = false;
+      this.vehInput.left = false;
+      this.vehInput.right = false;
+      this.vehInput.brake = false;
+      for (const id of ['veh-btn-gas', 'veh-btn-rev', 'veh-btn-left', 'veh-btn-right', 'veh-btn-brake']) {
+        document.getElementById(id)?.classList.remove('active');
+      }
+    });
+    bindHold('veh-btn-gas', 'gas');
+    bindHold('veh-btn-rev', 'rev');
+    bindHold('veh-btn-left', 'left');
+    bindHold('veh-btn-right', 'right');
+    bindHold('veh-btn-brake', 'brake');
+    const vehHornBtn = document.getElementById('veh-btn-horn');
+    if (vehHornBtn) {
+      let lastHornTouch = 0;
+      const triggerHorn = () => this.seatedVehicle?.vehicleDriver?.honk?.();
+      vehHornBtn.addEventListener(
+        'touchstart',
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          lastHornTouch = performance.now();
+          triggerHorn();
+        },
+        { passive: false }
+      );
+      vehHornBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (performance.now() - lastHornTouch < 450) return;
+        triggerHorn();
+      });
+    }
+    const vehLightBtn = document.getElementById('veh-btn-lights');
+    if (vehLightBtn) {
+      let lastVehLightTouch = 0;
+      vehLightBtn.addEventListener(
+        'touchstart',
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          lastVehLightTouch = performance.now();
+          this.toggleFlashlight();
+        },
+        { passive: false }
+      );
+      vehLightBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (performance.now() - lastVehLightTouch < 450) return;
+        this.toggleFlashlight();
+      });
+    }
   }
 
   _updateJoystick(clientX, clientY, maxR, knobEl) {
@@ -705,10 +919,15 @@ export class PlayerController {
 
   _buildColliderGrid() {
     this._colliderGrid.clear();
+    this._dynamicColliders = [];
     const cs = this._cellSize;
     const pad = 0.6;
     for (let i = 0; i < this.colliders.length; i++) {
       const c = this.colliders[i];
+      if (c.dynamic) {
+        this._dynamicColliders.push(c);
+        continue;
+      }
       const r =
         c.rotY && Math.abs(c.rotY) > 0.01
           ? Math.hypot(c.hx, c.hz) + pad
@@ -731,6 +950,49 @@ export class PlayerController {
     }
   }
 
+  _pointHitsCollider(x, z, footY, pad = 0.18, ignoreCollider = null) {
+    const cs = this._cellSize;
+    const gx = Math.floor(x / cs);
+    const gz = Math.floor(z / cs);
+    const bucket = this._colliderGrid.get((gx + 512) * 1024 + (gz + 512));
+    const checkList = (list) => {
+      if (!list) return false;
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        if (c === ignoreCollider) continue;
+        if (c.active && !c.active()) continue;
+        if (c.minY !== undefined && footY < c.minY) continue;
+        const effMaxY = c.surfTopY !== undefined ? c.surfTopY - 0.14 : c.maxY;
+        if (effMaxY !== undefined && footY > effMaxY) continue;
+        const rawDx = x - c.x;
+        const rawDz = z - c.z;
+        const hx = Math.max(0.14, c.hx) + pad;
+        const hz = Math.max(0.14, c.hz) + pad;
+        if (c.rotY && Math.abs(c.rotY) > 0.01) {
+          const cos = Math.cos(c.rotY);
+          const sin = Math.sin(c.rotY);
+          const lx = rawDx * cos - rawDz * sin;
+          const lz = rawDx * sin + rawDz * cos;
+          if (Math.abs(lx) < hx && Math.abs(lz) < hz) return true;
+        } else if (Math.abs(rawDx) < hx && Math.abs(rawDz) < hz) {
+          return true;
+        }
+      }
+      return false;
+    };
+    return checkList(bucket) || checkList(this._dynamicColliders);
+  }
+
+  _isIndoors(x, z) {
+    for (let i = 0; i < this.floorZones.length; i++) {
+      const res = this.floorZones[i].containsAndHeight(x, z);
+      if (res !== null && (!Array.isArray(res) || res.length > 0)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   _resolveCollisions(nx, nz, footYOverride = null) {
     const pad = 0.34;
     const footY = footYOverride ?? this.pos.y - EYE_HEIGHT;
@@ -738,24 +1000,21 @@ export class PlayerController {
     let z = Math.max(-(WORLD_HALF - 22), Math.min(WORLD_HALF - 22, nz));
     const cs = this._cellSize;
 
-    // Two solver passes prevent corner snagging; uses 16m spatial hash grid for O(1) lookup!
-    for (let pass = 0; pass < 2; pass++) {
-      const gx = Math.floor(x / cs);
-      const gz = Math.floor(z / cs);
-      const bucket = this._colliderGrid.get((gx + 512) * 1024 + (gz + 512));
-      if (!bucket) break;
-      for (let i = 0; i < bucket.length; i++) {
-        const c = bucket[i];
+    // Two solver passes prevent corner snagging; uses 16m spatial hash grid + dynamic vehicle colliders!
+    const resolveList = (list) => {
+      if (!list) return;
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
         if (c.active && !c.active()) continue;
         if (c.minY !== undefined && footY < c.minY) continue;
-        if (c.maxY !== undefined && footY > c.maxY) continue;
+        const effMaxY = c.surfTopY !== undefined ? c.surfTopY - 0.14 : c.maxY;
+        if (effMaxY !== undefined && footY > effMaxY) continue;
         const rawDx = x - c.x;
         const rawDz = z - c.z;
         const hx = Math.max(0.14, c.hx) + pad;
         const hz = Math.max(0.14, c.hz) + pad;
 
         if (c.rotY && Math.abs(c.rotY) > 0.01) {
-          // True 2D Oriented Bounding Box (OBB) resolution for rotated buildings!
           const cos = Math.cos(c.rotY);
           const sin = Math.sin(c.rotY);
           const lx = rawDx * cos - rawDz * sin;
@@ -780,6 +1039,12 @@ export class PlayerController {
           }
         }
       }
+    };
+    for (let pass = 0; pass < 3; pass++) {
+      const gx = Math.floor(x / cs);
+      const gz = Math.floor(z / cs);
+      resolveList(this._colliderGrid.get((gx + 512) * 1024 + (gz + 512)));
+      resolveList(this._dynamicColliders);
     }
     return { x, z };
   }
@@ -787,6 +1052,11 @@ export class PlayerController {
   update(dt) {
     if (!this.active || this.modalOpen) {
       this._syncCamera();
+      return;
+    }
+    if (this.isDead) {
+      this._updateVehicleHUD(null);
+      this._syncCamera(dt);
       return;
     }
 
@@ -840,7 +1110,49 @@ export class PlayerController {
     const rightZ = -sinY;
 
     if (this.mode === 'walk' && this.seatedVehicle?.currentSeat) {
-      this.pos.lerp(this.seatedVehicle.currentSeat.eyePos, Math.min(1, dt * 14));
+      const seat = this.seatedVehicle.currentSeat;
+      const driver = this.seatedVehicle.vehicleDriver;
+      const canDrive = !!(driver && seat.isDriver);
+
+      if (canDrive) {
+        const joyFwd = this.joy.active ? -this.joy.y : 0;
+        const gasInput = Math.min(
+          1,
+          (this.keys.has('KeyW') || this.keys.has('ArrowUp') || this.vehInput.gas ? 1 : 0) +
+          Math.max(0, joyFwd)
+        );
+        const revInput = Math.min(
+          1,
+          (this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.vehInput.rev ? 1 : 0) +
+          Math.max(0, -joyFwd)
+        );
+        const steer = Math.max(
+          -1,
+          Math.min(1, moveRight + (this.vehInput.right ? 1 : 0) - (this.vehInput.left ? 1 : 0))
+        );
+        const handbrake = this.keys.has('Space') || this.vehInput.brake;
+        driver.stepDrive(dt, gasInput, revInput, steer, handbrake, this);
+        // Smooth camera alignment behind/inside car while driving (still lets you look around with mouse/touch!)
+        if (Math.abs(driver.state.speed) > 0.35 && !this.mouseDragging && this.lookTouchId === null) {
+          const isFirst = this.viewPerspective === 'first';
+          const targetYaw = seat.forwardYaw;
+          let diff = ((targetYaw - this.yaw + Math.PI) % (Math.PI * 2)) - Math.PI;
+          if (diff < -Math.PI) diff += Math.PI * 2;
+          this.yaw += diff * Math.min(1, dt * (isFirst ? 9.5 : 6.5));
+          const targetPitch = isFirst ? -0.02 : -0.2;
+          this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 4.2);
+        }
+      }
+
+      this._updateVehicleHUD(canDrive ? driver.state : null);
+
+      // Zero-lag lock in BOTH 1st-person and 3rd-person car driving (eliminates acceleration camera jitter!)
+      if (this.seatedVehicle.vehicleLights) {
+        this.pos.copy(seat.eyePos);
+      } else {
+        this.pos.lerp(seat.eyePos, Math.min(1, dt * 24));
+      }
+      this.logicalFootY = seat.eyePos.y - 1.25;
       this.currentMoveSpeed = 0;
       this.currentVerticalSpeed = 0;
       this.isSprinting = false;
@@ -855,14 +1167,16 @@ export class PlayerController {
           sprinting: false,
           verticalSpeed: 0,
           seated: true,
-          seatLabel: this.seatedVehicle.currentSeat.label,
-          seatForwardYaw: this.seatedVehicle.currentSeat.forwardYaw,
-          seatEyePos: this.seatedVehicle.currentSeat.eyePos,
+          seatLabel: seat.label,
+          seatForwardYaw: seat.forwardYaw,
+          seatEyePos: seat.eyePos,
         });
       }
-      this._syncCamera();
+      this._syncCamera(dt);
       return;
     }
+
+    this._updateVehicleHUD(null);
 
     if (this.mode === 'walk') {
       const speed = sprinting ? SPRINT_SPEED : WALK_SPEED;
@@ -911,15 +1225,31 @@ export class PlayerController {
             this.logicalFootY = groundY;
           }
         } else if (this.velY <= 0 && this.logicalFootY <= groundY + 0.08) {
+          const impactSpeed = Math.abs(this.velY);
           this.logicalFootY = groundY;
           this.velY = 0;
           this.grounded = true;
+          if (impactSpeed > 11.5) {
+            const fallDmg = Math.min(100, (impactSpeed - 11.0) * 14);
+            this.damagePlayer(fallDmg, 'High Fall');
+          }
         } else if (this.velY > 0 && groundY > this.logicalFootY + 0.12 && groundY <= this.logicalFootY + 0.72) {
           // Smooth ledge mantle / climb boost when jumping up onto a pool rim or higher ledge!
           this.logicalFootY = groundY;
           this.velY = 0;
           this.grounded = true;
         }
+      }
+
+      // FROM Inescapable Valley Loop: trying to leave the map wraps you seamlessly back inside!
+      const loopRes = applyFromWorldLoop(this.pos.x, this.pos.z);
+      if (loopRes.looped) {
+        this.pos.x = loopRes.x;
+        this.pos.z = loopRes.z;
+        const loopGround = this.getWalkableHeight(this.pos.x, this.pos.z, getTerrainHeight(this.pos.x, this.pos.z) + 1.0);
+        this.logicalFootY = loopGround;
+        this.pos.y = loopGround + EYE_HEIGHT;
+        triggerFromLoopEffect(loopRes.message);
       }
 
       const invDt = dt > 0.0001 ? 1 / dt : 60;
@@ -946,6 +1276,7 @@ export class PlayerController {
           verticalSpeed: this.currentVerticalSpeed,
           airborne: !this.grounded,
           velY: this.velY,
+          flashlightOn: this.flashlightOn,
           seated: false,
         });
       }
@@ -967,10 +1298,76 @@ export class PlayerController {
       this.pos.y = Math.max(minY, Math.min(185, this.pos.y + moveUp * speed * 0.72 * dt));
     }
 
-    this._syncCamera();
+    this._syncCamera(dt);
   }
 
-  _syncCamera() {
+  _updateVehicleHUD(driveState) {
+    const hud = document.getElementById('vehicle-hud');
+    if (!hud) return;
+    if (!driveState) {
+      hud.classList.add('hidden');
+      return;
+    }
+    hud.classList.remove('hidden');
+    const kmh = Math.round(Math.abs(driveState.speed) * 3.6);
+    const speedEl = document.getElementById('veh-speed');
+    const gearEl = document.getElementById('veh-gear');
+    const fuelFill = document.getElementById('veh-fuel-fill');
+    const fuelText = document.getElementById('veh-fuel-text');
+    const hpFill = document.getElementById('veh-hp-fill');
+    const hpText = document.getElementById('veh-hp-text');
+    if (speedEl) speedEl.textContent = `${kmh}`;
+    if (gearEl) {
+      gearEl.textContent = driveState.destroyed
+        ? 'WRECK'
+        : driveState.onFire
+          ? 'FIRE!'
+          : driveState.outOfFuel
+            ? 'EMPTY'
+            : driveState.drifting
+              ? 'DRIFT'
+              : driveState.burnout
+                ? 'BURN'
+                : driveState.speed > 0.3
+                  ? 'D'
+                  : driveState.speed < -0.3
+                    ? 'R'
+                    : 'P';
+    }
+    const pct = Math.max(0, Math.min(100, driveState.fuel));
+    if (fuelFill) {
+      fuelFill.style.width = `${pct.toFixed(1)}%`;
+      fuelFill.style.background =
+        pct <= 0 ? '#b82824' : pct < 20 ? '#e0483e' : pct < 45 ? '#e8a848' : '#4ec978';
+    }
+    if (fuelText) {
+      fuelText.textContent = driveState.outOfFuel ? 'OUT OF FUEL' : `FUEL ${Math.ceil(pct)}%`;
+      fuelText.classList.toggle('low', pct < 20);
+    }
+    const hp = Math.max(0, Math.min(100, driveState.health ?? 100));
+    if (hpFill) {
+      hpFill.style.width = `${hp.toFixed(1)}%`;
+      hpFill.style.background =
+        driveState.onFire || hp <= 0
+          ? '#ff3b2f'
+          : hp < 30
+            ? '#e0483e'
+            : hp < 60
+              ? '#e8a848'
+              : '#4ec978';
+    }
+    if (hpText) {
+      hpText.textContent = driveState.destroyed
+        ? 'ASHES'
+        : driveState.onFire
+          ? `🔥 BAIL OUT ${Math.ceil(driveState.fireTimer ?? 0)}s`
+          : `HP ${Math.ceil(hp)}%`;
+      hpText.classList.toggle('low', !driveState.onFire && hp < 60);
+      hpText.classList.toggle('fire', !!driveState.onFire);
+    }
+  }
+
+  _syncCamera(dt = 1 / 60) {
     if (this.mode === 'aerial') {
       const sinP = Math.sin(this.aerialPhi);
       const cosP = Math.cos(this.aerialPhi);
@@ -980,11 +1377,14 @@ export class PlayerController {
       this.camera.position.set(cx, cy, cz);
       this.camera.lookAt(this.aerialTarget);
     } else if (this.mode === 'walk' && this.viewPerspective === 'third') {
-      // Smooth 3rd-person over-the-shoulder spring-arm camera with wall collision pull-in!
+      // Glitch-free 3rd-person spring-arm camera with fine wall raycast, indoor ceiling clamp,
+      // smooth damping, and automatic close-quarters character hide (zero clipping/distortion!).
       const isSeated = !!this.seatedVehicle?.currentSeat;
-      const targetDist = isSeated ? 4.3 : 3.25;
-      const rightOffset = isSeated ? 0.0 : 0.28;
-      const pivotY = isSeated ? this.pos.y + 0.12 : this.logicalFootY + 1.54;
+      const isCarSeat = isSeated && !!this.seatedVehicle?.vehicleLights;
+      const isIndoors = !isSeated && this._isIndoors(this.pos.x, this.pos.z);
+      const targetDist = isCarSeat ? 5.6 : isSeated ? 2.4 : isIndoors ? 2.05 : 3.2;
+      const baseRightOffset = isSeated ? 0.0 : isIndoors ? 0.16 : 0.26;
+      const pivotY = isCarSeat ? this.pos.y + 0.88 : isSeated ? this.pos.y + 0.15 : this.logicalFootY + 1.56;
 
       const sinY = Math.sin(this.yaw);
       const cosY = Math.cos(this.yaw);
@@ -998,24 +1398,54 @@ export class PlayerController {
       const rightX = cosY;
       const rightZ = -sinY;
 
-      let camDist = targetDist;
-      const samples = 5;
+      let desiredDist = targetDist;
+      const samples = 20;
+      const camFootCheckY = this.logicalFootY + 0.35;
+
       for (let i = 1; i <= samples; i++) {
         const frac = i / samples;
-        const testX = this.pos.x + rightX * rightOffset * frac + backX * targetDist * frac;
-        const testZ = this.pos.z + rightZ * rightOffset * frac + backZ * targetDist * frac;
-        const resolved = this._resolveCollisions(testX, testZ, this.logicalFootY);
-        if (Math.hypot(resolved.x - testX, resolved.z - testZ) > 0.14) {
-          camDist = Math.max(0.9, targetDist * ((i - 0.65) / samples));
+        const dist = targetDist * frac;
+        const testX = this.pos.x + rightX * baseRightOffset * frac + backX * dist;
+        const testZ = this.pos.z + rightZ * baseRightOffset * frac + backZ * dist;
+        const testY = pivotY + backY * dist;
+
+        // Pull in immediately before hitting any wall, furniture, or ceiling!
+        const hitWall = !isSeated && this._pointHitsCollider(testX, testZ, camFootCheckY, 0.2);
+        const hitCeiling = isIndoors && testY > this.logicalFootY + 2.34;
+        const hitFloor = testY < this.logicalFootY + 0.32;
+        if (hitWall || hitCeiling || hitFloor) {
+          desiredDist = Math.max(0.05, targetDist * ((i - 1) / samples) - 0.08);
           break;
         }
       }
 
-      const cx = this.pos.x + rightX * rightOffset + backX * camDist;
-      const cz = this.pos.z + rightZ * rightOffset + backZ * camDist;
+      // Fast pull-in on obstruction (prevents wall clip), smooth ease-out in open space (no jitter!)
+      const safeDt = Math.min(0.05, Math.max(0.001, dt));
+      if (desiredDist < this._smoothCamDist) {
+        this._smoothCamDist += (desiredDist - this._smoothCamDist) * (1 - Math.exp(-32 * safeDt));
+      } else {
+        this._smoothCamDist += (desiredDist - this._smoothCamDist) * (1 - Math.exp(-9 * safeDt));
+      }
+
+      const camDist = this._smoothCamDist;
+      const offsetScale = targetDist > 0.01 ? Math.min(1, camDist / targetDist) : 0;
+
+      // Seamlessly hide character when camera pulls inside 0.72m in tight corners/stairwells
+      if (this.character) {
+        this.character.setVisible(camDist >= 0.72);
+      }
+
+      const cx = this.pos.x + rightX * baseRightOffset * offsetScale + backX * camDist;
+      const cz = this.pos.z + rightZ * baseRightOffset * offsetScale + backZ * camDist;
       let cy = pivotY + backY * camDist;
-      const minCamY = Math.min(this.logicalFootY + 0.45, getTerrainHeight(cx, cz) + 0.35);
+
+      const minCamY = isIndoors
+        ? this.logicalFootY + 0.38
+        : Math.min(this.logicalFootY + 0.45, getTerrainHeight(cx, cz) + 0.35);
       if (cy < minCamY) cy = minCamY;
+      if (isIndoors && cy > this.logicalFootY + 2.32) {
+        cy = this.logicalFootY + 2.32;
+      }
 
       this.camera.position.set(cx, cy, cz);
       this.camera.rotation.order = 'YXZ';
@@ -1023,20 +1453,68 @@ export class PlayerController {
       this.camera.rotation.x = this.pitch;
       this.camera.rotation.z = 0;
     } else {
+      const isCarCockpit = this.mode === 'walk' && !!this.seatedVehicle?.vehicleLights;
+      const driveSt = this.seatedVehicle?.vehicleDriver?.state;
+      const speedAbs = driveSt ? Math.abs(driveSt.speed) : 0;
+      const roadVib = isCarCockpit && speedAbs > 1.5
+        ? Math.sin(performance.now() * 0.045) * Math.min(0.0045, speedAbs * 0.00022)
+        : 0;
       const bob = this.mode === 'walk' && !this.seatedVehicle ? Math.sin(this.bobPhase) * 0.055 : 0;
-      this.camera.position.set(this.pos.x, this.pos.y + bob, this.pos.z);
+      this.camera.position.set(this.pos.x, this.pos.y + bob + roadVib, this.pos.z);
       this.camera.rotation.order = 'YXZ';
       this.camera.rotation.y = this.yaw;
-      this.camera.rotation.x = this.pitch;
-      this.camera.rotation.z = 0;
+      this.camera.rotation.x = isCarCockpit
+        ? Math.max(-0.48, Math.min(0.55, this.pitch))
+        : this.pitch;
+      // Subtle cockpit cornering roll in 1st-person driving
+      this.camera.rotation.z = isCarCockpit && driveSt ? -(driveSt.bodyRoll ?? 0) * 0.55 : 0;
     }
 
-    // Update attached flashlight beam
-    if (this.flashlightOn) {
+    // Dynamic cockpit FOV in 1st-person driving (wider cabin view + speed sense), smoothly restored otherwise
+    const baseFov = window.innerWidth < window.innerHeight ? 70 : 60;
+    const isFirstCar = this.mode === 'walk' && this.viewPerspective === 'first' && !!this.seatedVehicle?.vehicleLights;
+    const spd = this.seatedVehicle?.vehicleDriver?.state ? Math.abs(this.seatedVehicle.vehicleDriver.state.speed) : 0;
+    const targetFov = isFirstCar ? baseFov + 6 + Math.min(7, spd * 0.3) : baseFov;
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, (dt || 0.016) * 8);
+      this.camera.updateProjectionMatrix();
+    }
+
+    // Update attached flashlight beam (Car Headlights + Interior Cabin Dome Light when seated, or Handheld Torch!)
+    if (this.seatedVehicle?.vehicleLights) {
+      const destroyed = !!this.seatedVehicle.vehicleDriver?.state?.destroyed;
+      const carLit = !destroyed && this.seatedVehicle.vehicleLights.isOn();
+      this.flashlight.intensity = carLit ? 120 : 0;
+      if (carLit) {
+        const beam = this.seatedVehicle.vehicleLights.getBeamPose();
+        this.flashlight.position.copy(beam.origin);
+        this.flashlightTarget.position.copy(beam.target);
+      }
+      // Warm interior cabin dome light & backlit gauges so inside of car is clearly lit at night!
+      this.seatedVehicle.vehicleLights.setInteriorGlow?.(!destroyed);
+      if (!destroyed && this.seatedVehicle.currentSeat?.eyePos) {
+        const ep = this.seatedVehicle.currentSeat.eyePos;
+        this.cabinLight.position.set(ep.x, ep.y + 0.16, ep.z);
+        this.cabinLight.intensity = carLit ? 4.2 : 2.6;
+      } else {
+        this.cabinLight.intensity = 0;
+      }
+    } else if (this.flashlightOn) {
+      this.cabinLight.intensity = 0;
+      this.flashlight.intensity = 75;
       const dir = new THREE.Vector3();
       this.camera.getWorldDirection(dir);
-      this.flashlight.position.copy(this.camera.position);
-      this.flashlightTarget.position.copy(this.camera.position).addScaledVector(dir, 14);
+      if (this.mode === 'walk' && this.viewPerspective === 'third' && this.character?.root.visible) {
+        const torchPos = this.character.getTorchWorldPosition();
+        this.flashlight.position.copy(torchPos);
+        this.flashlightTarget.position.copy(torchPos).addScaledVector(dir, 16);
+      } else {
+        this.flashlight.position.copy(this.camera.position);
+        this.flashlightTarget.position.copy(this.camera.position).addScaledVector(dir, 14);
+      }
+    } else {
+      this.cabinLight.intensity = 0;
+      this.flashlight.intensity = 0;
     }
   }
 }

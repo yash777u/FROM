@@ -276,17 +276,17 @@ export function buildTownHouse(lm, baseY, textures) {
         });
     };
 
-    // --- House Dimensions & Levels ---
-    const W = lm.width || 10.6;
-    const D = lm.depth || 11.4;
+    // --- House Dimensions & Levels (Generous spacious layout for comfortable 1st & 3rd-person exploration) ---
+    const W = (lm.width || 10.6) + 1.4;
+    const D = (lm.depth || 11.4) + 1.2;
     const hw = W * 0.5;
     const hd = D * 0.5;
 
     const F1_Y = 0.58; // Ground floor & front porch deck
-    const F2_Y = 3.78; // Second floor
-    const EAVE_Y = 6.55; // Top of 2nd-floor walls / eave line
-    const RIDGE_H = 3.35; // Steep American gable peak height
-    const PORCH_D = 2.4;
+    const F2_Y = 3.95; // Second floor (generous 3.37m 1F ceiling!)
+    const EAVE_Y = 6.95; // Top of 2nd-floor walls / eave line (3.0m 2F ceiling!)
+    const RIDGE_H = 3.45; // Steep American gable peak height
+    const PORCH_D = 2.75;
     const DOOR_X = -1.65; // Front & Back door X center
     const STAIR_X_MAX = -hw + 1.96; // Widened stairwell edge (-3.29 on W=10.5, -3.54 on W=11.0)
     const DIV_X = -0.2; // Central hallway / rooms divider X
@@ -1094,9 +1094,9 @@ export function buildTownHouse(lm, baseY, textures) {
     addBox(0.92, 0.84, 0.24, 2.45, F1_Y + 0.42, hd - 0.82, sofaMat);
     addLocalCollider(2.45, hd - 1.15, 0.48, 0.46, { minY: baseY - 0.2, maxY: baseY + F1_Y + 1.4 });
 
-    // Coffee Table + Magazine + TV Remote + collider
+    // Coffee Table + Magazine + TV Remote + standable surfTopY collider
     addBox(0.75, 0.08, 1.35, 2.38, F1_Y + 0.44, lrZ, oakWoodMat);
-    addLocalCollider(2.38, lrZ, 0.4, 0.68, { minY: baseY - 0.2, maxY: baseY + F1_Y + 0.9 });
+    addLocalCollider(2.38, lrZ, 0.4, 0.68, { minY: baseY - 0.2, surfTopY: baseY + F1_Y + 0.48 });
     for (const [tx, tz] of [[-0.32, -0.58], [0.32, -0.58], [-0.32, 0.58], [0.32, 0.58]]) {
         addBox(0.06, 0.42, 0.06, 2.38 + tx, F1_Y + 0.21, lrZ + tz, oakWoodMat, root, false, false);
     }
@@ -1149,10 +1149,42 @@ export function buildTownHouse(lm, baseY, textures) {
     addLocalCollider(hw - 0.6, -hd + 1.55, 0.48, 0.48, { minY: baseY - 0.2, maxY: baseY + F1_Y + 2.0 });
     addLocalCollider(hw - 0.58, -1.25, 0.42, 0.44, { minY: baseY - 0.2, maxY: baseY + F1_Y + 1.8 });
 
-    // Dining Table + 4 Chairs
+    // Dining Table + 4 Chairs (Jump-standable surfTopY + Sittable interaction!)
     const dinX = 1.85;
     const dinZ = -2.65;
     addBox(1.5, 0.08, 1.02, dinX, F1_Y + 0.76, dinZ, lightOakMat);
+    addLocalCollider(dinX, dinZ, 0.76, 0.52, { minY: baseY - 0.2, surfTopY: baseY + F1_Y + 0.8 });
+    const dinSeatW = toWorld(dinX, F1_Y + 1.32, dinZ);
+    const dinExitW = toWorld(dinX - 1.15, F1_Y, dinZ);
+    const dinSeat = {
+        id: `${lm.id}_dining_table_seat`,
+        label: 'Dining Table',
+        eyePos: dinSeatW,
+        exitPos: dinExitW,
+        forwardYaw: rotY,
+    };
+    doors.push({
+        id: `${lm.id}_sit_dining`,
+        label: 'Dining Table',
+        isVehicleSeat: true,
+        isOpen: false,
+        chime: false,
+        worldPos: toWorld(dinX, F1_Y + 0.85, dinZ),
+        getPromptText(ctrl) {
+            return ctrl?.seatedVehicle?.currentSeat === dinSeat ? 'Stand Up from Table' : 'Sit on Dining Table';
+        },
+        toggle(ctrlArg) {
+            const ctrl = ctrlArg || window.__FROM_WORLD__?.controller;
+            if (!ctrl?.enterSeat) return false;
+            if (ctrl.seatedVehicle?.currentSeat === dinSeat) {
+                ctrl.exitSeat();
+                return false;
+            }
+            ctrl.enterSeat({ seats: [dinSeat], seatIndex: 0, currentSeat: dinSeat });
+            return true;
+        },
+        update() {},
+    });
     for (const [tx, tz] of [[-0.65, -0.42], [0.65, -0.42], [-0.65, 0.42], [0.65, 0.42]]) {
         addBox(0.07, 0.74, 0.07, dinX + tx, F1_Y + 0.37, dinZ + tz, lightOakMat, root, false, false);
     }
@@ -1201,7 +1233,7 @@ export function buildTownHouse(lm, baseY, textures) {
     addBox(0.14, 1.18, 1.84, hw - 0.46, F2_Y + 0.59, mbZ, darkWoodMat);
     addBox(0.42, 0.18, 0.68, hw - 0.82, F2_Y + 0.6, mbZ - 0.44, applianceWhiteMat, root, false, false);
     addBox(0.42, 0.18, 0.68, hw - 0.82, F2_Y + 0.6, mbZ + 0.44, applianceWhiteMat, root, false, false);
-    addLocalCollider(mbX, mbZ, 1.1, 0.92, { minY: baseY + F2_Y - 0.3, maxY: baseY + EAVE_Y });
+    addLocalCollider(mbX, mbZ, 1.1, 0.92, { minY: baseY + F2_Y - 0.3, surfTopY: baseY + F2_Y + 0.56 });
 
     for (const nz of [mbZ - 1.25, mbZ + 1.25]) {
         addBox(0.48, 0.58, 0.48, hw - 0.64, F2_Y + 0.29, nz, darkWoodMat);
@@ -1219,7 +1251,7 @@ export function buildTownHouse(lm, baseY, textures) {
     addBox(1.98, 0.48, 1.15, kbX, F2_Y + 0.24, kbZ, bedKidsMat);
     addBox(0.12, 0.95, 1.2, hw - 0.42, F2_Y + 0.48, kbZ, lightOakMat);
     addBox(0.38, 0.16, 0.65, hw - 0.76, F2_Y + 0.55, kbZ, applianceWhiteMat, root, false, false);
-    addLocalCollider(kbX, kbZ, 1.0, 0.6, { minY: baseY + F2_Y - 0.3, maxY: baseY + EAVE_Y });
+    addLocalCollider(kbX, kbZ, 1.0, 0.6, { minY: baseY + F2_Y - 0.3, surfTopY: baseY + F2_Y + 0.52 });
     addBox(1.25, 0.72, 0.62, 1.65, F2_Y + 0.36, -hd + 0.58, lightOakMat);
     addBox(0.44, 0.22, 0.18, 1.65, F2_Y + 0.83, -hd + 0.55, darkMetalMat, root, false, false);
     addBox(0.42, 1.55, 0.95, DIV_X + 0.36, F2_Y + 0.78, -4.1, lightOakMat);
@@ -1308,6 +1340,12 @@ export function buildTownHouse(lm, baseY, textures) {
                 if (!inStairHole) {
                     heights.push(baseY + F2_Y);
                 }
+            }
+
+            // 7. Walkable Pitched Gable Roof (prevents falling through house roof!)
+            if (Math.abs(lx) <= hw + 0.35 && Math.abs(lz) <= hd + 0.35) {
+                const roofSlope = Math.max(0, 1 - Math.abs(lx) / (hw + 0.35)) * RIDGE_H;
+                heights.push(baseY + EAVE_Y + roofSlope);
             }
 
             return heights.length > 0 ? heights : null;

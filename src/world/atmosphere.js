@@ -1,6 +1,25 @@
 import * as THREE from 'three';
 
 const PRESETS = {
+  sunny: {
+    skyTop: new THREE.Color('#2b73b8'),
+    skyHorizon: new THREE.Color('#b4daf5'),
+    skyBottom: new THREE.Color('#5a7254'),
+    fogColor: new THREE.Color('#bfd8ea'),
+    fogDensity: 0.00075,
+    sunColor: new THREE.Color('#fff6e0'),
+    sunIntensity: 2.35,
+    sunPos: new THREE.Vector3(120, 175, 80),
+    hemiSky: new THREE.Color('#d2ebff'),
+    hemiGround: new THREE.Color('#526342'),
+    hemiIntensity: 1.15,
+    windowEmissive: 0.02,
+    signEmissive: 0.12,
+    lampEmissive: 0.0,
+    pointLightIntensity: 0.0,
+    exposure: 1.12,
+    mistOpacity: 0.05,
+  },
   day: {
     skyTop: new THREE.Color('#5a6d76'),
     skyHorizon: new THREE.Color('#9ea9a5'),
@@ -18,6 +37,7 @@ const PRESETS = {
     lampEmissive: 0.05,
     pointLightIntensity: 0.0,
     exposure: 1.05,
+    mistOpacity: 0.26,
   },
   dusk: {
     skyTop: new THREE.Color('#202636'),
@@ -36,6 +56,7 @@ const PRESETS = {
     lampEmissive: 1.6,
     pointLightIntensity: 24.0,
     exposure: 1.02,
+    mistOpacity: 0.22,
   },
   night: {
     skyTop: new THREE.Color('#060a10'),
@@ -54,6 +75,7 @@ const PRESETS = {
     lampEmissive: 2.5,
     pointLightIntensity: 42.0,
     exposure: 0.95,
+    mistOpacity: 0.16,
   },
 };
 
@@ -197,20 +219,31 @@ function createMistParticles(count = 180) {
 }
 
 /**
- * Subtle procedural Web Audio ambient soundscape (wind through Nova Scotia pines).
+ * Procedural Web Audio soundscape:
+ * - Nova Scotia pine wind & valley drone (ambient SFX)
+ * - Haunting FROM-style dark minor waltz-ballad background theme (3/4 plucked acoustic + eerie cello pad)
+ *   with independent Music ON/OFF control in Settings!
  */
 export class AmbientSoundscape {
   constructor() {
     this.ctx = null;
     this.masterGain = null;
     this.enabled = false;
+    this.musicEnabled = false;
+    this._themeAudio = null;
+    this._unlockBound = null;
+    const savedMusic = typeof localStorage !== 'undefined' ? parseFloat(localStorage.getItem('from_music_vol')) : NaN;
+    const savedSfx = typeof localStorage !== 'undefined' ? parseFloat(localStorage.getItem('from_sfx_vol')) : NaN;
+    this.musicVolume = Number.isFinite(savedMusic) ? Math.max(0, Math.min(1, savedMusic)) : 0.45;
+    this.sfxVolume = Number.isFinite(savedSfx) ? Math.max(0, Math.min(1, savedSfx)) : 0.65;
   }
 
-  toggle() {
+  ensureContext() {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return false;
+      if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
+
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = 0.0;
       this.masterGain.connect(this.ctx.destination);
@@ -236,7 +269,6 @@ export class AmbientSoundscape {
       filter.frequency.value = 280;
       filter.Q.value = 1.4;
 
-      // Gentle slow wind gust LFO
       const lfo = this.ctx.createOscillator();
       const lfoGain = this.ctx.createGain();
       lfo.frequency.value = 0.11;
@@ -245,7 +277,6 @@ export class AmbientSoundscape {
       lfoGain.connect(filter.frequency);
       lfo.start();
 
-      // Subtle eerie valley sub-drone
       const drone = this.ctx.createOscillator();
       const droneGain = this.ctx.createGain();
       drone.type = 'sine';
@@ -259,16 +290,105 @@ export class AmbientSoundscape {
       filter.connect(this.masterGain);
       noise.start();
     }
-
     if (this.ctx.state === 'suspended') {
-      this.ctx.resume();
+      this.ctx.resume().catch(() => {});
     }
+    return this.ctx;
+  }
 
-    this.enabled = !this.enabled;
-    const now = this.ctx.currentTime;
+  toggle(force) {
+    const ctx = this.ensureContext();
+    if (!ctx) return false;
+    this.enabled = typeof force === 'boolean' ? force : !this.enabled;
+    const now = ctx.currentTime;
     this.masterGain.gain.cancelScheduledValues(now);
-    this.masterGain.gain.linearRampToValueAtTime(this.enabled ? 0.22 : 0.0, now + 0.6);
+    this.masterGain.gain.linearRampToValueAtTime(this.enabled ? 0.34 * this.sfxVolume : 0.0, now + 0.5);
     return this.enabled;
+  }
+
+  setMusicVolume(vol) {
+    this.musicVolume = Math.max(0, Math.min(1, Number(vol) || 0));
+    try {
+      localStorage.setItem('from_music_vol', String(this.musicVolume));
+    } catch {}
+    if (this._themeAudio) {
+      this._themeAudio.volume = this.musicVolume;
+    }
+    return this.musicVolume;
+  }
+
+  setSfxVolume(vol) {
+    this.sfxVolume = Math.max(0, Math.min(1, Number(vol) || 0));
+    try {
+      localStorage.setItem('from_sfx_vol', String(this.sfxVolume));
+    } catch {}
+    if (this.ctx && this.masterGain && this.enabled) {
+      const now = this.ctx.currentTime;
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.linearRampToValueAtTime(0.34 * this.sfxVolume, now + 0.08);
+    }
+    return this.sfxVolume;
+  }
+
+  _ensureThemeAudio() {
+    if (!this._themeAudio && typeof Audio !== 'undefined') {
+      const el = new Audio('/theme-music.mp3');
+      el.loop = true;
+      el.preload = 'auto';
+      el.volume = this.musicVolume;
+      this._themeAudio = el;
+    }
+    return this._themeAudio;
+  }
+
+  _clearAutoplayUnlock() {
+    if (!this._unlockBound || typeof window === 'undefined') return;
+    window.removeEventListener('pointerdown', this._unlockBound);
+    window.removeEventListener('keydown', this._unlockBound);
+    window.removeEventListener('touchstart', this._unlockBound);
+    this._unlockBound = null;
+  }
+
+  startMusicOnLoad() {
+    this.musicEnabled = true;
+    const el = this._ensureThemeAudio();
+    if (!el) return;
+    el.volume = this.musicVolume;
+    const tryPlay = () => {
+      if (!this.musicEnabled) {
+        this._clearAutoplayUnlock();
+        return;
+      }
+      const p = el.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => this._clearAutoplayUnlock()).catch(() => {
+          // Browser blocked unmuted autoplay before first gesture — unlock on very first click/tap/key!
+          if (!this._unlockBound && typeof window !== 'undefined') {
+            this._unlockBound = () => tryPlay();
+            window.addEventListener('pointerdown', this._unlockBound, { passive: true });
+            window.addEventListener('keydown', this._unlockBound, { passive: true });
+            window.addEventListener('touchstart', this._unlockBound, { passive: true });
+          }
+        });
+      }
+    };
+    tryPlay();
+  }
+
+  toggleMusic(force) {
+    this.musicEnabled = typeof force === 'boolean' ? force : !this.musicEnabled;
+    const el = this._ensureThemeAudio();
+
+    if (el) {
+      el.volume = this.musicVolume;
+      if (this.musicEnabled) {
+        el.play().then(() => this._clearAutoplayUnlock()).catch(() => {});
+      } else {
+        this._clearAutoplayUnlock();
+        el.pause();
+      }
+    }
+    return this.musicEnabled;
   }
 }
 
@@ -395,6 +515,9 @@ export function createAtmosphere(
 
     fog.color.copy(current.fogColor);
     fog.density = current.fogDensity;
+    if (mist.points.material && target.mistOpacity !== undefined) {
+      mist.points.material.opacity += (target.mistOpacity - mist.points.material.opacity) * k;
+    }
 
     // Follow camera with texel-snapped directional shadow frustum for razor-sharp close shadows!
     const frustumHalf = isAerial ? 175 : quality === 'low' ? 54 : 68;

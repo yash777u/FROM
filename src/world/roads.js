@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ROADS } from '../data/townLayout.js';
-import { getTerrainHeight } from './terrain.js';
+import { getTerrainHeight, distanceToNearestRoad } from './terrain.js';
 import { batchStaticGroup } from './geometryBatcher.js';
 
 /**
@@ -154,7 +154,8 @@ function buildJunctionPads(group, textures) {
   });
 
   for (const j of junctions) {
-    const geo = new THREE.CylinderGeometry(j.r, j.r + 1.1, 0.35, 16);
+    const jr = j.r * 1.18;
+    const geo = new THREE.CylinderGeometry(jr, jr + 1.2, 0.35, 16);
     const mesh = new THREE.Mesh(geo, j.type === 'asphalt' ? asphaltPadMat : gravelPadMat);
     const y = getTerrainHeight(j.x, j.z);
     mesh.position.set(j.x, y + (j.type === 'asphalt' ? 0.05 : 0.01), j.z);
@@ -198,7 +199,7 @@ function buildPowerLines(roadGroup) {
       [14, 60.5],
       [42, 61],
       [70, 62.5],
-      [96, 73],
+      [104, 67],
     ],
     // Along West Main Highway (east shoulder)
     [
@@ -233,7 +234,28 @@ function buildPowerLines(roadGroup) {
     const topRightPts = [];
 
     for (let i = 0; i < run.length; i++) {
-      const [x, z] = run[i];
+      let [x, z] = run[i];
+      // Guarantee NO utility pole ever stands on ANY asphalt road or intersection!
+      if (distanceToNearestRoad(x, z).dist < 1.8) {
+        let bestX = x;
+        let bestZ = z;
+        let bestD = distanceToNearestRoad(x, z).dist;
+        for (let r = 1.5; r <= 10.5 && bestD < 2.2; r += 1.5) {
+          for (let k = 0; k < 8; k++) {
+            const ang = (k / 8) * Math.PI * 2;
+            const tx = x + Math.cos(ang) * r;
+            const tz = z + Math.sin(ang) * r;
+            const d = distanceToNearestRoad(tx, tz).dist;
+            if (d > bestD) {
+              bestD = d;
+              bestX = tx;
+              bestZ = tz;
+            }
+          }
+        }
+        x = bestX;
+        z = bestZ;
+      }
       const y = getTerrainHeight(x, z);
 
       const poleGroup = new THREE.Group();

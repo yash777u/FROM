@@ -29,7 +29,7 @@ export const ROADS = [
     id: 'westHighway',
     name: 'Town Loop Highway (West)',
     type: 'highway',
-    width: 8.2,
+    width: 10.2,
     points: [
       [-108, -320],
       [-108, -240],
@@ -51,7 +51,7 @@ export const ROADS = [
     id: 'southForestExit',
     name: 'South Forest Road (Toward Car Graveyard)',
     type: 'highway',
-    width: 7.4,
+    width: 9.2,
     points: [
       [6, 124],
       [6, 175],
@@ -63,7 +63,7 @@ export const ROADS = [
     id: 'southEastTrack',
     name: 'Southeast Perimeter Track',
     type: 'gravel',
-    width: 5.2,
+    width: 6.4,
     points: [
       [96, 122],
       [138, 134],
@@ -75,7 +75,7 @@ export const ROADS = [
     id: 'fennertyCrescent',
     name: 'Fennerty Crescent (Colony House Loop)',
     type: 'asphalt',
-    width: 6.8,
+    width: 8.4,
     points: [
       [-105, -94],
       [-68, -94],
@@ -94,7 +94,7 @@ export const ROADS = [
     id: 'mainStreet',
     name: 'Burnett Drive (Main Street)',
     type: 'asphalt',
-    width: 7.6,
+    width: 9.4,
     points: [
       [-98, 67],
       [-66, 66.5],
@@ -110,7 +110,7 @@ export const ROADS = [
     id: 'centralLane',
     name: 'Central Meadow Connector',
     type: 'gravel',
-    width: 5.0,
+    width: 6.4,
     points: [
       [-6, -32],
       [-1, 4],
@@ -124,7 +124,7 @@ export const ROADS = [
     id: 'colonyDriveway',
     name: 'Colony House Driveway',
     type: 'gravel',
-    width: 4.6,
+    width: 5.8,
     points: [
       [-68, -94],
       [-64, -114],
@@ -137,7 +137,7 @@ export const ROADS = [
     id: 'colonyFootpath',
     name: 'Hillside Shortcut Path',
     type: 'trail',
-    width: 3.0,
+    width: 3.8,
     points: [
       [-30, -100],
       [-22, -74],
@@ -149,7 +149,7 @@ export const ROADS = [
     id: 'northRidgeTrack',
     name: 'Northern Perimeter Track (Behind Colony House)',
     type: 'trail',
-    width: 3.6,
+    width: 4.6,
     points: [
       [-107, -172],
       [-74, -170],
@@ -189,7 +189,7 @@ export const ROADS = [
     id: 'westBypassTrack',
     name: 'West Woodland Track',
     type: 'trail',
-    width: 3.8,
+    width: 4.8,
     points: [
       [-107, -142],
       [-138, -114],
@@ -590,6 +590,54 @@ export const LANDMARKS = [
     teleport: { x: -108, z: -222, yaw: Math.PI },
     desc: 'Once you see the tree across the road, you are already trapped.',
   },
+  {
+    id: 'car_graveyard',
+    name: 'Car Graveyard (Junkyard)',
+    category: 'Landmark',
+    kind: 'car_graveyard',
+    x: 148,
+    z: 185,
+    rotY: 0,
+    width: 38,
+    depth: 36,
+    padRadius: 28,
+    color: '#6b4735',
+    roofColor: '#4d5852',
+    teleport: { x: 122, z: 192, yaw: -1.45 },
+    desc: 'Secluded forest junkyard filled with broken wrecks and working cars.',
+  },
+  {
+    id: 'brundles_lake',
+    name: 'The Brundles (Forest Lake)',
+    category: 'Mystery',
+    kind: 'forest_lake',
+    x: -14,
+    z: -222,
+    rotY: 0,
+    width: 48,
+    depth: 34,
+    padRadius: 30,
+    color: '#2d686e',
+    roofColor: '#245257',
+    teleport: { x: -14, z: -200, yaw: 0 },
+    desc: 'Secluded woodland swimming lake hidden in the pine forest past Colony House.',
+  },
+  {
+    id: 'monster_cave',
+    name: 'Monster Cave & Tunnels',
+    category: 'Mystery',
+    kind: 'monster_cave',
+    x: -112,
+    z: 166,
+    rotY: 0,
+    width: 34,
+    depth: 32,
+    padRadius: 22,
+    color: '#3f3834',
+    roofColor: '#25211e',
+    teleport: { x: -112, z: 144, yaw: Math.PI },
+    desc: 'Subterranean cavern tunnels where the Night Creatures sleep until dark.',
+  },
 ];
 
 /**
@@ -615,6 +663,10 @@ export const CLEARING_ZONES = [
   { x: -134, z: 94, rx: 12, rz: 12 },
   // North Farway Tree glade
   { x: -78, z: -196, rx: 13, rz: 13 },
+  // Car Graveyard (Junkyard) clearing far southeast
+  { x: 148, z: 185, rx: 34, rz: 30 },
+  // The Brundles Forest Lake clearing past Colony House woods
+  { x: -14, z: -222, rx: 32, rz: 24 },
 ];
 
 /**

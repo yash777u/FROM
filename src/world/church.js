@@ -265,6 +265,12 @@ export function buildStoneChurch(lm, baseY, textures) {
         results.push(baseY + BASEMENT_Y);
       }
 
+      // F) Walkable Pitched Fieldstone Church Roof (prevents falling through roof!)
+      if (Math.abs(lx) <= W * 0.52 && Math.abs(lz) <= D * 0.52) {
+        const slopeH = Math.max(0, 1 - Math.abs(lx) / (W * 0.52)) * RIDGE_H;
+        results.push(baseY + FLOOR_Y + WALL_H + slopeH);
+      }
+
       return results.length > 0 ? results : null;
     },
   });

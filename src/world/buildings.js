@@ -9,6 +9,12 @@ import { batchStaticGroup } from './geometryBatcher.js';
 import { buildColonyHouse } from './colonyHouse.js';
 import { buildExactBus } from './bus.js';
 import { buildTownHouse } from './townHouses.js';
+import { buildCarGraveyard } from './junkyard.js';
+import { buildForestLake } from './forestLake.js';
+import { buildExactClinic } from './clinic.js';
+import { buildExactBarn } from './barn.js';
+import { buildExactGasStationBar } from './gasStationBar.js';
+import { buildMonsterCave } from './monsterCave.js';
 
 /**
  * Helper to create a clean pitched gable roof matching box width (X) and depth (Z).
@@ -95,6 +101,7 @@ export function buildTownLandmarks(textures) {
   const doors = [];
   const floorZones = [];
   const updatables = [];
+  let monsterCaveInfo = null;
 
   // Shared materials
   const foundationMat = new THREE.MeshStandardMaterial({
@@ -242,115 +249,36 @@ export function buildTownLandmarks(textures) {
       updatables.push((dt, timeMode, camPos) => house.update(dt, timeMode, camPos));
       continue;
     } else if (lm.kind === 'gas_station') {
-      // Vintage Gas Station / Tom's Bar + Fuel Canopy
-      addBox(root, 15.0, 1.4, 9.8, 0, -0.35, 0, foundationMat);
-      addBox(root, 14.4, 4.3, 9.2, 0, 2.45, -1.0, wallMat);
-      const roof = createGableRoof(14.6, 9.4, 2.7, roofMat, 0.6);
-      roof.position.set(0, 4.55, -1.0);
-      root.add(roof);
-
-      // Fuel Canopy projecting out toward Burnett Dr (+Z)
-      addBox(root, 10.6, 0.55, 6.2, 0, 4.45, 6.4, trimMat);
-      addBox(root, 10.8, 0.22, 6.4, 0, 4.8, 6.4, brickMat);
-      addBox(root, 0.34, 4.4, 0.34, -4.4, 2.2, 8.6, rustMetalMat);
-      addBox(root, 0.34, 4.4, 0.34, 4.4, 2.2, 8.6, rustMetalMat);
-
-      // Concrete pump island + 2 vintage gas pumps
-      addBox(root, 6.4, 0.28, 1.4, 0, 0.14, 7.6, foundationMat);
-      addBox(root, 0.85, 1.75, 0.6, -1.8, 1.1, 7.6, brickMat);
-      addBox(root, 0.85, 1.75, 0.6, 1.8, 1.1, 7.6, brickMat);
-
-      const barMat = makeSignMat(textures.barSign);
-      addBox(root, 5.2, 1.35, 0.24, 0, 5.55, 9.4, barMat);
-      addWindowRow(root, 3, 9.4, 2.3, 3.62, 1.8, 1.6, windowMat);
-
-      warmLightAnchors.push(new THREE.Vector3(lm.x, baseY + 4.0, lm.z + 7.2));
-      colliders.push({ x: lm.x, z: lm.z, hx: 7.5, hz: 5.0, rotY: lm.rotY });
-      // Gas pump island + canopy pillar collider (transformed by gas station rotY)
-      const gCos = Math.cos(lm.rotY || 0);
-      const gSin = Math.sin(lm.rotY || 0);
-      colliders.push({
-        x: lm.x + 7.6 * gSin,
-        z: lm.z + 7.6 * gCos,
-        hx: 3.3,
-        hz: 0.8,
-        rotY: lm.rotY,
-      });
+      // Exact Enterable FROM Series GASOLINE Station / Tom's Dirty Old Bar
+      const gasBar = buildExactGasStationBar(lm, baseY, textures);
+      group.add(gasBar.root);
+      colliders.push(...gasBar.colliders);
+      doors.push(...gasBar.doors);
+      floorZones.push(...gasBar.floorZones);
+      if (gasBar.warmLightAnchor) warmLightAnchors.push(gasBar.warmLightAnchor);
+      if (gasBar.update) updatables.push((dt) => gasBar.update(dt));
+      continue;
     } else if (lm.kind === 'barn') {
-      // Tall Gambrel-Roofed Timber Barn + Fenced Livestock Paddock
-      addBox(root, 13.6, 1.6, 18.4, 0, -0.45, 0, foundationMat);
-      addBox(root, 13.0, 5.6, 17.8, 0, 3.1, 0, wallMat);
-      const barnRoof = createGambrelRoof(13.2, 18.0, 4.8, roofMat, 0.75);
-      barnRoof.position.set(0, 5.85, 0);
-      root.add(barnRoof);
-
-      // Roof cupola ventilator
-      addBox(root, 2.0, 1.6, 2.0, 0, 11.2, 0, wallMat);
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(1.7, 1.2, 4), roofMat);
-      cap.rotation.y = Math.PI / 4;
-      cap.position.set(0, 12.6, 0);
-      root.add(cap);
-
-      // Large sliding front barn doors + hayloft window
-      addBox(root, 4.6, 4.4, 0.25, 0, 2.5, 8.95, darkWoodMat);
-      addBox(root, 2.2, 2.2, 0.22, 0, 7.2, 8.95, darkWoodMat);
-
-      // Split-rail wooden paddock enclosure extending behind/beside barn
-      const postMat = darkWoodMat;
-      const bCos = Math.cos(lm.rotY || 0);
-      const bSin = Math.sin(lm.rotY || 0);
-      const drawFenceRun = (x1, z1, x2, z2, segs) => {
-        for (let i = 0; i <= segs; i++) {
-          const t = i / segs;
-          const fx = x1 + (x2 - x1) * t;
-          const fz = z1 + (z2 - z1) * t;
-          addBox(root, 0.16, 1.5, 0.16, fx, 0.7, fz, postMat);
-        }
-        const len = Math.hypot(x2 - x1, z2 - z1);
-        const mx = (x1 + x2) * 0.5;
-        const mz = (z1 + z2) * 0.5;
-        const ang = Math.atan2(x2 - x1, z2 - z1);
-        for (const ry of [0.55, 1.15]) {
-          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, len), postMat);
-          rail.position.set(mx, ry, mz);
-          rail.rotation.y = ang;
-          root.add(rail);
-        }
-        colliders.push({
-          x: lm.x + mx * bCos + mz * bSin,
-          z: lm.z - mx * bSin + mz * bCos,
-          hx: 0.18,
-          hz: len * 0.5,
-          rotY: (lm.rotY || 0) + ang,
-          maxY: baseY + 1.15,
-        });
-      };
-      drawFenceRun(-18, -10, -18, 12, 7);
-      drawFenceRun(-18, -10, 8, -10, 8);
-      drawFenceRun(8, -10, 8, -28, 6);
-      drawFenceRun(-18, -28, 8, -28, 8);
-      drawFenceRun(-18, -10, -18, -28, 6);
-
-      colliders.push({ x: lm.x, z: lm.z, hx: 9.2, hz: 7.0, rotY: 0 });
+      // Exact Enterable FROM Series Barn & Livestock Paddock
+      const barn = buildExactBarn(lm, baseY, textures);
+      group.add(barn.root);
+      colliders.push(...barn.colliders);
+      doors.push(...barn.doors);
+      floorZones.push(...barn.floorZones);
+      if (barn.warmLightAnchor) warmLightAnchors.push(barn.warmLightAnchor);
+      if (barn.update) updatables.push((dt) => barn.update(dt));
+      continue;
     } else if (lm.kind === 'clinic') {
-      // Former Schoolhouse / Kristi's Clinic on the NE hill
-      addBox(root, 18.6, 2.2, 11.4, 0, -0.5, 0, foundationMat);
-      addBox(root, 18.0, 5.6, 10.6, 0, 3.3, 0, wallMat);
-      const roof = createGableRoof(18.2, 10.8, 3.8, roofMat, 0.7);
-      roof.position.set(0, 6.05, 0);
-      root.add(roof);
-
-      // Projecting entry portico
-      addBox(root, 4.4, 3.8, 2.6, 0, 2.3, 6.4, wallMat);
-      const pRoof = createGableRoof(4.6, 2.8, 1.6, roofMat, 0.35);
-      pRoof.position.set(0, 4.15, 6.4);
-      root.add(pRoof);
-
-      addWindowRow(root, 6, 14.5, 3.1, 5.32, 1.5, 2.0, windowMat);
-      addWindowRow(root, 5, 14.0, 3.1, -5.32, 1.5, 2.0, windowMat, true);
-
-      warmLightAnchors.push(new THREE.Vector3(lm.x - 7, baseY + 3.8, lm.z + 2));
-      colliders.push({ x: lm.x, z: lm.z, hx: 6.4, hz: 9.5, rotY: 0 });
+      // Exact Enterable FROM Series Clinic (Elementary/High School + Auditorium Ward + Underground Basement)
+      const clinic = buildExactClinic(lm, baseY, textures);
+      group.add(clinic.root);
+      colliders.push(...clinic.colliders);
+      doors.push(...clinic.doors);
+      floorZones.push(...clinic.floorZones);
+      if (clinic.signGlowMats) signGlowMats.push(...clinic.signGlowMats);
+      if (clinic.warmLightAnchor) warmLightAnchors.push(clinic.warmLightAnchor);
+      if (clinic.update) updatables.push((dt) => clinic.update(dt));
+      continue;
     } else if (lm.kind === 'bus') {
       // Exact Enterable Grand Rapids Runner Coach Bus (Randall's Bus)
       const bus = buildExactBus(lm, baseY, textures);
@@ -360,6 +288,20 @@ export function buildTownLandmarks(textures) {
       floorZones.push(...bus.floorZones);
       if (bus.warmLightAnchor) warmLightAnchors.push(bus.warmLightAnchor);
       if (bus.update) updatables.push((dt, timeMode, camPos) => bus.update(dt, timeMode, camPos));
+      continue;
+    } else if (lm.kind === 'car_graveyard') {
+      const yard = buildCarGraveyard(lm, baseY, textures);
+      group.add(yard.root);
+      colliders.push(...yard.colliders);
+      if (yard.doors) doors.push(...yard.doors);
+      if (yard.update) updatables.push((dt) => yard.update(dt));
+      continue;
+    } else if (lm.kind === 'forest_lake') {
+      const lake = buildForestLake(lm, baseY);
+      group.add(lake.root);
+      colliders.push(...lake.colliders);
+      if (lake.floorZones) floorZones.push(...lake.floorZones);
+      if (lake.update) updatables.push((dt) => lake.update(dt));
       continue;
     } else if (lm.kind === 'the_box') {
       // Ominous Elevated Iron-and-Timber Punishment Cage ("The Box")
@@ -567,6 +509,14 @@ export function buildTownLandmarks(textures) {
 
       // Keep collision low/navigable around the edge, block center log (jumpable!)
       colliders.push({ x: lm.x, z: lm.z, hx: 6.5, hz: 1.2, rotY: 0, maxY: baseY + 1.25 });
+    } else if (lm.kind === 'monster_cave') {
+      const cave = buildMonsterCave(lm, baseY);
+      group.add(cave.root);
+      colliders.push(...cave.colliders);
+      floorZones.push(...cave.floorZones);
+      if (cave.warmLightAnchor) warmLightAnchors.push(cave.warmLightAnchor);
+      monsterCaveInfo = cave;
+      continue;
     }
 
     group.add(root);
@@ -584,6 +534,7 @@ export function buildTownLandmarks(textures) {
     windowMat,
     signGlowMats,
     warmLightAnchors,
+    monsterCave: monsterCaveInfo,
     update(dt, timeMode, cameraPos) {
       for (let i = 0; i < updatables.length; i++) {
         updatables[i](dt, timeMode, cameraPos);
