@@ -81,7 +81,7 @@
         <div class="hud-left-stack">
           <div class="layer-pill">
             <span class="dot-live"></span>
-            <span class="layer-title">FROM · LAYER 1</span>
+            <span class="layer-title" id="clock-chip">DAY 1 · 08:30 · DAYLIGHT</span>
             <span class="talisman-chip" title="Talismans Carried">❖ <span id="talisman-count">0</span></span>
             <span class="fps-chip" id="fps-chip">-- FPS</span>
           </div>
@@ -90,13 +90,34 @@
             <div class="zone-name" id="zone-name">Main Street · Diner</div>
             <div class="zone-coords" id="zone-coords">X 0 · Y 0 · Z 0</div>
           </div>
-          <div id="player-hp-hud" class="player-hp-card" title="Survivor Health">
+          <div id="player-hp-hud" class="player-hp-card" title="Survivor Health & Stamina">
             <div class="player-hp-row">
               <span class="player-hp-icon">♥</span>
               <span id="player-hp-text">HP 100</span>
             </div>
             <div class="player-hp-track">
               <div id="player-hp-fill"></div>
+            </div>
+            <div class="player-hp-row" style="margin-top:3px;">
+              <span class="player-stam-icon">⚡</span>
+              <span id="player-stam-text">STAMINA 100%</span>
+            </div>
+            <div class="player-hp-track">
+              <div id="player-stam-fill"></div>
+            </div>
+          </div>
+          <div id="objective-card" class="objective-card">
+            <div class="obj-label">SURVIVAL OBJECTIVE</div>
+            <div id="objective-text" class="obj-text">Talk to Sheriff Boyd &amp; find shelter before Dusk (17:30)</div>
+          </div>
+          <div id="weapon-hud" class="weapon-hud-card" title="Backpack: 2 Weapons Max · 50 Bullets Max">
+            <div class="weapon-hud-row">
+              <button id="weapon-slot-1" class="weapon-slot-btn" type="button">1: Empty</button>
+              <button id="weapon-slot-2" class="weapon-slot-btn" type="button">2: Empty</button>
+            </div>
+            <div class="weapon-hud-meta">
+              <span>🎒 AMMO: <strong id="weapon-ammo-count">0 / 50</strong></span>
+              <button id="btn-fire-weapon" class="weapon-fire-btn hidden" type="button">🔫 FIRE [G]</button>
             </div>
           </div>
         </div>
@@ -138,6 +159,9 @@
           </button>
           <button class="tool-btn" id="btn-fullscreen" type="button" title="Toggle Fullscreen (G)">
             ⛶ Full
+          </button>
+          <button class="tool-btn" id="btn-rules" type="button" title="Story, Rules & Survival Guide">
+            📖 Story &amp; Rules
           </button>
           <button class="tool-btn" id="btn-settings" type="button" title="Game & Developer Settings">
             ⚙ Settings
@@ -229,6 +253,7 @@
           <button id="touch-view" class="touch-fab active" type="button">3RD</button>
           <button id="touch-jump" class="touch-fab" type="button">JMP</button>
           <button id="touch-sprint" class="touch-fab" type="button">RUN</button>
+          <button id="touch-fire" class="touch-fab touch-fire-fab hidden" type="button">FIRE</button>
           <button id="touch-up" class="touch-fab hidden" type="button">▲</button>
           <button id="touch-down" class="touch-fab hidden" type="button">▼</button>
           <button id="touch-light" class="touch-fab" type="button">☀</button>
@@ -238,6 +263,72 @@
       <!-- FROM Inescapable Loop Mist Flash & Whisper -->
       <div id="loop-mist-flash" aria-hidden="true"></div>
       <div id="loop-toast" class="loop-toast" aria-live="polite"></div>
+
+      <!-- Horror Grab / Hypnotism / Sleep / Monster Whispers / Weapon Hit Feedback -->
+      <div id="horror-grab-vignette" aria-hidden="true">
+        <div id="horror-grab-text">IT HAS YOU!</div>
+      </div>
+      <div id="hypnotism-vignette" aria-hidden="true">
+        <div id="hypnotism-text">HYPNOTIZED — WALKING TO REMOVE THE TALISMAN…</div>
+      </div>
+      <div id="sleep-overlay" aria-hidden="true">
+        <div id="sleep-text">Sleeping until dawn…</div>
+      </div>
+      <div id="weapon-crosshair" class="weapon-crosshair hidden" aria-hidden="true"></div>
+      <div id="weapon-hit-feedback" class="weapon-hit-feedback hidden" aria-live="polite"></div>
+      <div id="monster-whisper-box" class="monster-whisper hidden" aria-live="polite">
+        <div id="monster-whisper-name" class="monster-whisper-name">Smiley whispers…</div>
+        <div id="monster-whisper-text" class="monster-whisper-text"></div>
+      </div>
+      <div id="npc-dialogue-box" class="npc-dialogue hidden" aria-live="polite">
+        <div style="display:flex;align-items:baseline;gap:8px;">
+          <div id="npc-dialogue-name" class="npc-dialogue-name">Sheriff Boyd</div>
+          <div id="npc-dialogue-role" style="font-size:11px;opacity:0.7;color:#d6d1c4;"></div>
+        </div>
+        <div id="npc-dialogue-text" class="npc-dialogue-text"></div>
+      </div>
+      <div id="intro-overlay" class="intro-overlay hidden" aria-live="polite">
+        <div class="intro-letterbox top"></div>
+        <div class="intro-letterbox bottom"></div>
+        <div class="intro-center-titles">
+          <div id="intro-kicker" class="intro-kicker">ROUTE 45 · PINE FOREST HIGHWAY</div>
+          <h1 id="intro-title" class="intro-title">WELCOME TO FROMVILLE</h1>
+          <p id="intro-subtitle" class="intro-subtitle">A quiet highway deep in the endless woods…</p>
+        </div>
+        <button id="btn-skip-intro" class="btn-skip-intro" type="button">Skip Intro ›</button>
+      </div>
+
+      <!-- Story, Rules & Survival Progression Modal -->
+      <div id="rules-modal" class="modal-hidden" role="dialog" aria-modal="true" aria-label="Story and Rules">
+        <div class="modal-backdrop" id="rules-backdrop"></div>
+        <div class="settings-panel rules-panel">
+          <div class="modal-header">
+            <div>
+              <h2>FROMVILLE · STORY &amp; SURVIVAL RULES</h2>
+              <p>Once you see the tree across the road, you cannot leave.</p>
+            </div>
+            <button id="close-rules-btn" class="close-btn" type="button">✕</button>
+          </div>
+          <div class="settings-body rules-body">
+            <div class="settings-section-title">THE STORY</div>
+            <p class="rules-p">
+              You were driving down a lonely pine highway when a massive fallen tree blocked the road.
+              Crows circled above. You turned around—and the highway looped straight into a forgotten town
+              trapped inside an inescapable valley. Every road out brings you right back here.
+            </p>
+            <div class="settings-section-title">THE 5 RULES OF FROMVILLE</div>
+            <ul class="rules-list">
+              <li><strong>1. Respect the Clock:</strong> Daylight (06:00–17:30) is your time to scavenge, explore, and talk to survivors. At <strong>Dusk (17:30)</strong>, the Night Creatures leave their caves.</li>
+              <li><strong>2. Never Stay Outside After Dark:</strong> The 12 Creatures never run—they walk calmly, smile, and will grab and devour you if they catch you in the open.</li>
+              <li><strong>3. Talismans Keep You Safe:</strong> Shelter inside a building or a car with a carved stone <strong>Talisman</strong> hanging on the door/mirror. Creatures cannot enter a protected sanctuary.</li>
+              <li><strong>4. Don't Stare at Them (&gt;15s = Hypnotism):</strong> If you stand still watching a monster for over 15 seconds, it hypnotizes you to slowly walk to the door and remove the Talisman! Nearby humans will kick/punch you to snap you out.</li>
+              <li><strong>5. Sleep Safely on Beds &amp; Hunt Back:</strong> Sleep on beds inside a Talisman-protected building to skip the night—sleep unprotected and a creature ambushes you! Scavenge up to <strong>2 weapons &amp; 50 bullets</strong> (Colony House, Boyd's Office, Barn, Clinic) to hunt monsters before they turn eaten humans into their army!</li>
+            </ul>
+            <div class="settings-section-title">SURVIVAL PROGRESSION</div>
+            <div id="rules-progress-list" class="rules-progress-list"></div>
+          </div>
+        </div>
+      </div>
 
       <!-- Damage Vignette & Death Screen -->
       <div id="damage-vignette" aria-hidden="true"></div>
@@ -291,8 +382,16 @@
               <span>Camera Perspective</span>
               <button id="set-persp-btn" class="tool-btn active" type="button">3rd Person</button>
             </div>
+            <div class="settings-row">
+              <span>Arrival Cutscene</span>
+              <button id="set-replay-intro-btn" class="tool-btn" type="button">Replay Intro</button>
+            </div>
 
             <div class="settings-section-title">DEVELOPER SETTINGS</div>
+            <div class="settings-row">
+              <span>Auto Day / Night Clock</span>
+              <button id="set-cycle-btn" class="tool-btn active" type="button">Clock: On</button>
+            </div>
             <div class="settings-row">
               <span>Show Developer Toolbar</span>
               <button id="set-devbar-btn" class="tool-btn active" type="button">Visible</button>
@@ -309,6 +408,8 @@
               <span>Graphics Preset</span>
               <button id="set-quality-btn" class="tool-btn" type="button">HD Auto</button>
             </div>
+            <div class="settings-section-title">ALL CHARACTERS — SURVIVORS &amp; MONSTERS (DEV)</div>
+            <div id="dev-character-list" class="dev-talisman-list"></div>
             <div class="settings-section-title">TALISMAN LOCATIONS (DEVELOPER)</div>
             <div id="dev-talisman-list" class="dev-talisman-list"></div>
           </div>

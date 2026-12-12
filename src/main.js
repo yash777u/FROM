@@ -11,6 +11,12 @@ import { InteractionManager } from './world/interactions.js';
 import { TalismanManager } from './world/talismans.js';
 import { CorpseManager } from './world/corpses.js';
 import { MonsterManager } from './world/monsters.js';
+import { TownNPCManager } from './world/npcs.js';
+import { ArrivalCutscene } from './world/introCutscene.js';
+import { BedManager } from './world/beds.js';
+import { WeaponManager } from './world/weapons.js';
+import { TheBoxManager } from './world/theBox.js';
+import { buildUndergroundNetwork } from './world/undergroundTunnels.js';
 import { PlayerController } from './controls/playerController.js';
 import { TownHUD, toggleFullscreenMode } from './ui/hud.js';
 
@@ -163,26 +169,110 @@ async function initWorld() {
   const interactions = new InteractionManager(landmarks.doors, soundscape, controller);
   const talismans = new TalismanManager(scene, landmarks.doors, controller);
   const corpses = new CorpseManager(scene, landmarks.doors);
-  const monsters = new MonsterManager(scene, landmarks.monsterCave, talismans);
+  const underground = buildUndergroundNetwork(
+    scene,
+    landmarks.colliders,
+    landmarks.floorZones,
+    landmarks.doors
+  );
+  const theBox = new TheBoxManager(scene, landmarks.colliders);
+  controller._buildColliderGrid();
+  const monsters = new MonsterManager(
+    scene,
+    landmarks.monsterCave,
+    talismans,
+    landmarks.colliders,
+    landmarks.floorZones,
+    underground.portals
+  );
+  const npcs = new TownNPCManager(scene, landmarks.doors, landmarks.colliders);
+  const beds = new BedManager(landmarks.doors, atmosphere, talismans, monsters);
+  const weapons = new WeaponManager(scene, landmarks.doors, controller, monsters, npcs, corpses);
+
+  // Hypnotism Door/Talisman Target Finder & Door Breach Callback
+  controller.findNearestDoorOrTalisman = () => {
+    let bestPos = null;
+    let bestD = 26;
+    for (let i = 0; i < landmarks.doors.length; i++) {
+      const d = landmarks.doors[i];
+      if (!d || d.isBed || d.isNpc || d.isSeat || d.isCorpse || d.isWeapon || !d.worldPos) continue;
+      const dist = Math.hypot(d.worldPos.x - controller.pos.x, d.worldPos.z - controller.pos.z);
+      if (dist < bestD) {
+        bestD = dist;
+        bestPos = d.worldPos.clone();
+      }
+    }
+    return bestPos;
+  };
+  controller.onHypnotismDoorReached = (creature) => {
+    const removed = talismans.removeNearestGateTalisman(controller.pos.x, controller.pos.z, 12);
+    // Open nearest door so the waiting creature can surge in!
+    for (let i = 0; i < landmarks.doors.length; i++) {
+      const d = landmarks.doors[i];
+      if (!d || d.isBed || d.isNpc || d.isSeat || d.isCorpse || d.isWeapon || !d.worldPos) continue;
+      if (!d.isOpen && Math.hypot(d.worldPos.x - controller.pos.x, d.worldPos.z - controller.pos.z) < 6) {
+        d.toggle?.();
+        break;
+      }
+    }
+    if (removed) {
+      monsters.spawnBedAmbush(controller);
+    }
+    if (creature) {
+      controller.startHorrorGrab(creature, 75, 2.5, true);
+    }
+  };
+
+  let hud = null;
+  const introCutscene = new ArrivalCutscene(scene, camera, controller, () => {
+    hud?.show();
+  });
 
   const deathScreen = document.getElementById('death-screen');
   const deathCauseEl = document.getElementById('death-cause');
   const respawnBtn = document.getElementById('btn-respawn');
   controller.onPlayerDeath = ({ x, footY, z, yaw, cause }) => {
     corpses.spawnCorpse(x, footY, z, yaw, cause);
-    if (deathCauseEl) deathCauseEl.textContent = `Cause: ${cause}`;
+    // If devoured by a Night Creature, your fallen self also joins their army!
+    if (cause && cause.toLowerCase().includes('devoured')) {
+      monsters.addTurnedVictim(
+        'Survivor',
+        { top: 0x3b4a42, shirt: 0xd0ccc2, bottom: 0x262d36, hair: 0x231d19 },
+        x,
+        footY,
+        z,
+        yaw
+      );
+    }
+    const executedInBox = !!theBox.imprisoned;
+    if (deathCauseEl) {
+      deathCauseEl.textContent = executedInBox
+        ? 'EXECUTED IN THE BOX — Night Creatures devoured you. Restart Required!'
+        : `Cause: ${cause}`;
+    }
+    if (respawnBtn) {
+      respawnBtn.textContent = executedInBox ? 'Restart Game' : 'Respawn in Town';
+    }
     deathScreen?.classList.remove('hidden');
   };
   respawnBtn?.addEventListener('click', () => {
+    if (theBox.imprisoned) {
+      // Executed in The Box -> Full Game Restart!
+      window.location.reload();
+      return;
+    }
     deathScreen?.classList.add('hidden');
     controller.respawnPlayer();
   });
 
-  const hud = new TownHUD({
+  hud = new TownHUD({
     controller,
     atmosphere,
     soundscape,
     talismans,
+    monsters,
+    npcs,
+    introCutscene,
     onQualityChange: (mode) => {
       const effective = mode === 'auto' ? (isMobile ? 'low' : 'high') : mode;
       renderer.shadowMap.type =
@@ -197,14 +287,43 @@ async function initWorld() {
   enterFsBtn?.classList.remove('hidden');
 
   // Expose debug handle for fast iteration in future layers
-  window.__FROM_WORLD__ = { scene, camera, controller, atmosphere, hud, interactions, landmarks, vehicles, corpses, monsters };
+  window.__FROM_WORLD__ = {
+    scene,
+    camera,
+    controller,
+    atmosphere,
+    hud,
+    interactions,
+    landmarks,
+    vehicles,
+    corpses,
+    monsters,
+    npcs,
+    beds,
+    weapons,
+    theBox,
+    underground,
+    introCutscene,
+  };
 
   const startTown = () => {
     loadingScreen.classList.add('fade-out');
     setTimeout(() => loadingScreen.classList.add('hidden'), 650);
     controller.setActive(true);
-    hud.show();
     if (soundscape.musicEnabled) soundscape.toggleMusic(true);
+
+    let seenIntro = false;
+    try {
+      seenIntro = localStorage.getItem('from_intro_seen') === '1';
+    } catch {
+      seenIntro = false;
+    }
+
+    if (!seenIntro) {
+      introCutscene.start();
+    } else {
+      hud.show();
+    }
   };
 
   enterBtn.addEventListener('click', startTown);
@@ -260,12 +379,12 @@ async function initWorld() {
         controller.mode === 'aerial'
           ? 950
           : timeMode === 'night'
-          ? 215
-          : timeMode === 'dusk'
-          ? 340
-          : timeMode === 'sunny'
-          ? 680
-          : 540;
+            ? 215
+            : timeMode === 'dusk'
+              ? 340
+              : timeMode === 'sunny'
+                ? 680
+                : 540;
       if (camera.far !== targetFar) {
         camera.far = targetFar;
         camera.updateProjectionMatrix();
@@ -280,6 +399,8 @@ async function initWorld() {
       const a = elapsed * 0.08;
       camera.position.set(Math.sin(a) * 195, 76, 120 + Math.cos(a) * 65);
       camera.lookAt(-12, 6, -15);
+    } else if (introCutscene.active) {
+      introCutscene.update(dt);
     } else {
       controller.update(dt);
       interactions.update(controller.pos, controller.mode, controller.modalOpen);
@@ -290,8 +411,23 @@ async function initWorld() {
     landmarks.update(dt, atmosphere.getTimeMode(), camera.position);
     vehicles.update(dt);
     corpses.update(dt);
-    monsters.update(dt, atmosphere.getTimeMode(), controller);
-    atmosphere.update(dt, elapsed, camera.position, controller.mode === 'aerial');
+    weapons.update(dt, elapsed);
+    theBox.update(dt, controller, monsters);
+    npcs.update(dt, atmosphere.getTimeMode(), controller, {
+      corpses,
+      theBox,
+      atmosphere,
+      talismans,
+      monsters,
+    });
+    monsters.update(dt, atmosphere.getTimeMode(), controller, npcs, corpses);
+    atmosphere.update(
+      dt,
+      elapsed,
+      camera.position,
+      controller.mode === 'aerial',
+      !controller.active || introCutscene.active
+    );
     renderer.render(scene, camera);
   }
 

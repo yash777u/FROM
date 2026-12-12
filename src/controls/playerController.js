@@ -45,7 +45,12 @@ export class PlayerController {
     this.seatedVehicle = null;
     this.health = 100;
     this.maxHealth = 100;
+    this.stamina = 100;
+    this.maxStamina = 100;
+    this.exhausted = false;
     this.isDead = false;
+    this.cutsceneActive = false;
+    this.horrorGrab = null;
     this.active = false;
     this.modalOpen = false;
 
@@ -129,6 +134,86 @@ export class PlayerController {
       text.textContent = this.isDead ? 'DEAD' : `HP ${Math.ceil(this.health)}`;
       text.classList.toggle('low', pct < 35);
     }
+    const sFill = document.getElementById('player-stam-fill');
+    const sText = document.getElementById('player-stam-text');
+    const sPct = Math.max(0, Math.min(100, (this.stamina / this.maxStamina) * 100));
+    if (sFill) {
+      sFill.style.width = `${sPct.toFixed(1)}%`;
+      sFill.style.background = this.exhausted ? '#e0643e' : sPct < 28 ? '#e89648' : '#e8c45a';
+    }
+    if (sText) {
+      sText.textContent = this.exhausted ? 'WINDED!' : `STAMINA ${Math.ceil(sPct)}%`;
+      sText.classList.toggle('low', this.exhausted || sPct < 28);
+    }
+  }
+
+  healPlayer(amount) {
+    if (this.isDead || amount <= 0) return;
+    this.health = Math.min(this.maxHealth, this.health + amount);
+    this._updateHealthHUD();
+  }
+
+  startHorrorGrab(creature, damage = 54, duration = 2.15, humanReveal = false) {
+    if (this.isDead || this.horrorGrab || this.cutsceneActive) return false;
+    this.hypnotized = false;
+    this.hypnotizeState = null;
+    document.getElementById('hypnotism-vignette')?.classList.remove('active');
+    if (this.seatedVehicle) this.exitSeat();
+    this.horrorGrab = {
+      creature,
+      timer: duration,
+      elapsed: 0,
+      duration,
+      damage,
+      biteAccum: 0,
+      humanReveal,
+    };
+    const vig = document.getElementById('horror-grab-vignette');
+    const txt = document.getElementById('horror-grab-text');
+    if (txt) {
+      txt.textContent = humanReveal
+        ? `${(creature?.spec?.name || 'CREATURE').toUpperCase()} IS IN YOUR ROOM!`
+        : `${(creature?.spec?.name || 'CREATURE').toUpperCase()} HAS YOU!`;
+    }
+    vig?.classList.add('active');
+    return true;
+  }
+
+  startHypnotism(creature, targetPos = null) {
+    if (this.isDead || this.hypnotized || this.horrorGrab) return false;
+    if (this.seatedVehicle) this.exitSeat();
+    this.hypnotized = true;
+    this.hypnotizeState = {
+      creature,
+      targetPos: targetPos || this.findNearestDoorOrTalisman?.() || (creature ? new THREE.Vector3(creature.x, creature.y, creature.z) : null),
+      elapsed: 0,
+      reachTimer: 0,
+    };
+    const vig = document.getElementById('hypnotism-vignette');
+    const txt = document.getElementById('hypnotism-text');
+    if (txt) {
+      txt.textContent = `HYPNOTIZED BY ${(creature?.spec?.name || 'CREATURE').toUpperCase()} — WALKING TO REMOVE THE TALISMAN…`;
+    }
+    vig?.classList.add('active');
+    return true;
+  }
+
+  breakHypnotism(rescuerName = null) {
+    if (!this.hypnotized) return;
+    this.hypnotized = false;
+    this.hypnotizeState = null;
+    document.getElementById('hypnotism-vignette')?.classList.remove('active');
+    // Small physical jolt from getting kicked/punched out of trance
+    this.pitch = Math.max(-0.5, this.pitch - 0.14);
+    this.yaw += 0.22;
+    if (rescuerName) {
+      const vig = document.getElementById('damage-vignette');
+      if (vig) {
+        vig.classList.add('hit');
+        clearTimeout(this._vigTimer);
+        this._vigTimer = setTimeout(() => vig.classList.remove('hit'), 220);
+      }
+    }
   }
 
   damagePlayer(amount, cause = 'Injury') {
@@ -168,6 +253,13 @@ export class PlayerController {
 
   respawnPlayer() {
     this.health = this.maxHealth;
+    this.stamina = this.maxStamina;
+    this.exhausted = false;
+    this.horrorGrab = null;
+    this.hypnotized = false;
+    this.hypnotizeState = null;
+    document.getElementById('horror-grab-vignette')?.classList.remove('active');
+    document.getElementById('hypnotism-vignette')?.classList.remove('active');
     this.isDead = false;
     this.velY = 0;
     this.grounded = true;
@@ -200,11 +292,15 @@ export class PlayerController {
   }
 
   jump() {
-    if (!this.active || this.modalOpen || this.mode !== 'walk' || this.seatedVehicle) return;
+    if (!this.active || this.modalOpen || this.cutsceneActive || this.horrorGrab || this.mode !== 'walk' || this.seatedVehicle) return;
+    if (this.stamina < 8) return;
     if (this.grounded || this.coyoteTime > 0) {
       this.velY = JUMP_VELOCITY;
       this.grounded = false;
       this.coyoteTime = 0;
+      this.stamina = Math.max(0, this.stamina - 12);
+      if (this.stamina <= 0) this.exhausted = true;
+      this._updateHealthHUD();
     }
   }
 
@@ -326,6 +422,7 @@ export class PlayerController {
     const candidates = [];
     for (let i = 0; i < this.floorZones.length; i++) {
       const zone = this.floorZones[i];
+      if (!zone || typeof zone.containsAndHeight !== 'function') continue;
       if (!terrainSuppressed && zone.suppressesTerrain && zone.suppressesTerrain(x, z)) {
         terrainSuppressed = true;
       }
@@ -982,10 +1079,11 @@ export class PlayerController {
     };
     return checkList(bucket) || checkList(this._dynamicColliders);
   }
-
   _isIndoors(x, z) {
     for (let i = 0; i < this.floorZones.length; i++) {
-      const res = this.floorZones[i].containsAndHeight(x, z);
+      const zone = this.floorZones[i];
+      if (!zone || zone.isCave || typeof zone.containsAndHeight !== 'function') continue;
+      const res = zone.containsAndHeight(x, z);
       if (res !== null && (!Array.isArray(res) || res.length > 0)) {
         return true;
       }
@@ -1050,12 +1148,100 @@ export class PlayerController {
   }
 
   update(dt) {
-    if (!this.active || this.modalOpen) {
-      this._syncCamera();
+    if (!this.active || this.modalOpen || this.cutsceneActive) {
+      if (!this.cutsceneActive) this._syncCamera();
       return;
     }
     if (this.isDead) {
       this._updateVehicleHUD(null);
+      this._syncCamera(dt);
+      return;
+    }
+    // Active Horror Grab & Eating Sequence: whip camera into monster's fanged face with violent shake!
+    if (this.horrorGrab) {
+      const g = this.horrorGrab;
+      g.timer -= dt;
+      g.elapsed = (g.elapsed || 0) + dt;
+      g.biteAccum += dt;
+      const c = g.creature;
+      if (c) {
+        const isMorphing = !g.humanReveal || g.elapsed >= 0.65;
+        const shakeAmt = isMorphing ? 0.065 : 0.012;
+        const shake = Math.sin(performance.now() * 0.055) * shakeAmt;
+        const headY = c.y + 1.62;
+        const dx = c.x - this.pos.x;
+        const dz = c.z - this.pos.z;
+        const d = Math.hypot(dx, dz) || 1;
+        const camX = c.x - (dx / d) * (isMorphing ? 0.82 : 1.05) + shake;
+        const camZ = c.z - (dz / d) * (isMorphing ? 0.82 : 1.05) + Math.cos(performance.now() * 0.048) * shakeAmt;
+        this.camera.position.set(camX, headY + Math.sin(performance.now() * 0.07) * shakeAmt, camZ);
+        this.camera.lookAt(c.x, headY - 0.04, c.z);
+        this.character?.setVisible(false);
+      }
+      if ((!g.humanReveal || g.elapsed >= 0.7) && g.biteAccum >= 0.55) {
+        g.biteAccum = 0;
+        this.damagePlayer(g.damage * 0.34, `Devoured by ${c?.spec?.name || 'Night Creature'}`);
+      }
+      if (g.timer <= 0 || this.isDead) {
+        this.horrorGrab = null;
+        document.getElementById('horror-grab-vignette')?.classList.remove('active');
+        this._syncCharacterVisibility();
+      }
+      return;
+    }
+
+    // Active Hypnotism Trance: player slowly zombie-walks toward the nearest door to remove the Talisman!
+    if (this.hypnotized && this.hypnotizeState) {
+      const hs = this.hypnotizeState;
+      hs.elapsed += dt;
+      const tgt = hs.targetPos;
+      if (tgt) {
+        const dx = tgt.x - this.pos.x;
+        const dz = tgt.z - this.pos.z;
+        const d = Math.hypot(dx, dz);
+        const targetYaw = Math.atan2(-dx, -dz);
+        let diff = ((targetYaw - this.yaw + Math.PI) % (Math.PI * 2)) - Math.PI;
+        if (diff < -Math.PI) diff += Math.PI * 2;
+        this.yaw += diff * Math.min(1, dt * 3.5);
+        this.pitch += (-0.06 - this.pitch) * Math.min(1, dt * 3);
+
+        if (d > 1.25) {
+          const step = Math.min(d - 1.1, 0.82 * dt); // Eerie very slow trance walk!
+          const resolved = this._resolveCollisions(
+            this.pos.x + (dx / d) * step,
+            this.pos.z + (dz / d) * step,
+            this.logicalFootY
+          );
+          this.pos.x = resolved.x;
+          this.pos.z = resolved.z;
+          this.logicalFootY = this.getWalkableHeight(this.pos.x, this.pos.z, this.logicalFootY + 0.3);
+          this.pos.y = this.logicalFootY + EYE_HEIGHT;
+          this.currentMoveSpeed = 0.82;
+        } else {
+          // Reached the door — slowly reaching to pull down the Talisman & open it!
+          this.currentMoveSpeed = 0;
+          hs.reachTimer += dt;
+          if (hs.reachTimer >= 2.2) {
+            const c = hs.creature;
+            this.breakHypnotism();
+            this.onHypnotismDoorReached?.(c);
+          }
+        }
+      }
+      if (this.character) {
+        this.character.update(dt, {
+          x: this.pos.x,
+          footY: this.logicalFootY,
+          z: this.pos.z,
+          yaw: this.yaw,
+          pitch: this.pitch,
+          moveSpeed: this.currentMoveSpeed,
+          sprinting: false,
+          verticalSpeed: 0,
+          grounded: true,
+          seated: false,
+        });
+      }
       this._syncCamera(dt);
       return;
     }
@@ -1079,8 +1265,19 @@ export class PlayerController {
       moveRight /= len;
     }
 
-    const sprinting =
+    const wantSprint =
       this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint;
+    const isWalkingMove = this.mode === 'walk' && !this.seatedVehicle && len > 0.05;
+    if (wantSprint && isWalkingMove && !this.exhausted && this.stamina > 0) {
+      this.stamina = Math.max(0, this.stamina - 22 * dt);
+      if (this.stamina <= 0) this.exhausted = true;
+    } else {
+      const regen = isWalkingMove ? 14 : 24;
+      this.stamina = Math.min(this.maxStamina, this.stamina + regen * dt);
+      if (this.exhausted && this.stamina >= 25) this.exhausted = false;
+    }
+    this._updateHealthHUD();
+    const sprinting = wantSprint && !this.exhausted && this.stamina > 0;
 
     if (this.mode === 'aerial') {
       if (len > 0.01) {

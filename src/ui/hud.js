@@ -173,11 +173,23 @@ export async function toggleFullscreenMode() {
 }
 
 export class TownHUD {
-  constructor({ controller, atmosphere, soundscape, talismans = null, onQualityChange }) {
+  constructor({
+    controller,
+    atmosphere,
+    soundscape,
+    talismans = null,
+    monsters = null,
+    npcs = null,
+    introCutscene = null,
+    onQualityChange,
+  }) {
     this.controller = controller;
     this.atmosphere = atmosphere;
     this.soundscape = soundscape;
     this.talismans = talismans;
+    this.monsters = monsters;
+    this.npcs = npcs;
+    this.introCutscene = introCutscene;
     this.onQualityChange = onQualityChange;
 
     this.hudTop = document.getElementById('hud-top');
@@ -186,16 +198,21 @@ export class TownHUD {
     this.zoneCoordsEl = document.getElementById('zone-coords');
     this.compassEl = document.getElementById('compass-strip');
     this.fpsEl = document.getElementById('fps-chip');
+    this.clockChipEl = document.getElementById('clock-chip');
+    this.objectiveEl = document.getElementById('objective-text');
     this.minimapCanvas = document.getElementById('minimap-canvas');
     this.minimapCtx = this.minimapCanvas.getContext('2d');
     this.fullmapCanvas = document.getElementById('fullmap-canvas');
     this.fullmapCtx = this.fullmapCanvas.getContext('2d');
     this.mapModal = document.getElementById('map-modal');
     this.settingsModal = document.getElementById('settings-modal');
+    this.rulesModal = document.getElementById('rules-modal');
     this.pinsLayer = document.getElementById('pins-layer');
     this.settingsOpen = false;
+    this.rulesOpen = false;
     this.showDevBar = true;
     this.showFps = true;
+    this._lastClockMode = null;
 
     const isTouch =
       'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 820;
@@ -426,15 +443,104 @@ export class TownHUD {
         listEl.appendChild(row);
       }
     };
+    const renderDevCharacters = () => {
+      const charListEl = document.getElementById('dev-character-list');
+      if (!charListEl) return;
+      const roster = [
+        ...(this.npcs?.getDevRoster?.() || []),
+        ...(this.monsters?.getDevRoster?.() || []),
+      ];
+      charListEl.innerHTML = '';
+      for (const ch of roster) {
+        const row = document.createElement('div');
+        row.className = 'dev-tal-item';
+        const badgeColor = ch.kind === 'Monster' ? '#ff6f61' : '#7ae6a0';
+        row.innerHTML = `
+          <div class="dev-tal-meta">
+            <span><span style="color:${badgeColor};margin-right:4px;">●</span>${ch.name} <small style="opacity:0.65;">(${ch.role})</small></span>
+            <span class="dev-tal-coords">X ${Math.round(ch.x)} · Z ${Math.round(ch.z)} · ${ch.status}</span>
+          </div>
+        `;
+        const goBtn = document.createElement('button');
+        goBtn.className = 'tool-btn';
+        goBtn.type = 'button';
+        goBtn.textContent = 'Go';
+        goBtn.addEventListener('click', () => {
+          this.controller.teleportTo(ch.x, ch.z + 3.2, 0);
+          toggleSettings(false);
+        });
+        row.appendChild(goBtn);
+        charListEl.appendChild(row);
+      }
+    };
+
     const toggleSettings = (force) => {
       this.settingsOpen = typeof force === 'boolean' ? force : !this.settingsOpen;
       this.settingsModal?.classList.toggle('modal-hidden', !this.settingsOpen);
-      this.controller.setModalOpen(this.settingsOpen || this.mapOpen);
-      if (this.settingsOpen) renderDevTalismans();
+      this.controller.setModalOpen(this.settingsOpen || this.mapOpen || this.rulesOpen);
+      if (this.settingsOpen) {
+        renderDevTalismans();
+        renderDevCharacters();
+      }
     };
     document.getElementById('btn-settings')?.addEventListener('click', () => toggleSettings(true));
     document.getElementById('close-settings-btn')?.addEventListener('click', () => toggleSettings(false));
     document.getElementById('settings-backdrop')?.addEventListener('click', () => toggleSettings(false));
+
+    // Story & Rules Modal (with live Survival Progression checklist + Escape key close)
+    const renderRulesProgress = () => {
+      const list = document.getElementById('rules-progress-list');
+      if (!list) return;
+      const clk = this.atmosphere?.getClockState?.();
+      const talCount = this.talismans?.carriedCount ?? 0;
+      const slain = this.monsters?.killedCount ?? 0;
+      const items = [
+        { label: `Survive Past Day 1 (Current: Day ${clk?.day ?? 1})`, done: (clk?.day ?? 1) >= 2 },
+        { label: `Find & Carry a Talisman (${talCount} carried)`, done: talCount > 0 },
+        { label: `Hunt Night Creatures (${slain} slain)`, done: slain > 0 },
+      ];
+      list.innerHTML = items
+        .map(
+          (it) =>
+            `<div class="rules-prog-item${it.done ? ' done' : ''}"><span>${it.label}</span><span>${
+              it.done ? '✓' : '○'
+            }</span></div>`
+        )
+        .join('');
+    };
+
+    const toggleRules = (force) => {
+      this.rulesOpen = typeof force === 'boolean' ? force : !this.rulesOpen;
+      this.rulesModal?.classList.toggle('modal-hidden', !this.rulesOpen);
+      this.controller.setModalOpen(this.settingsOpen || this.mapOpen || this.rulesOpen);
+      if (this.rulesOpen) renderRulesProgress();
+    };
+    document.getElementById('btn-rules')?.addEventListener('click', () => toggleRules(true));
+    document.getElementById('close-rules-btn')?.addEventListener('click', () => toggleRules(false));
+    document.getElementById('rules-backdrop')?.addEventListener('click', () => toggleRules(false));
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape') {
+        if (this.rulesOpen) toggleRules(false);
+        if (this.settingsOpen) toggleSettings(false);
+        if (this.mapOpen) this.toggleMap(false);
+      }
+    });
+
+    // Replay Arrival Cutscene button
+    document.getElementById('set-replay-intro-btn')?.addEventListener('click', () => {
+      toggleSettings(false);
+      this.introCutscene?.start();
+    });
+
+    // Fixed Automatic Day/Night Cycle toggle
+    const cycleBtn = document.getElementById('set-cycle-btn');
+    cycleBtn?.addEventListener('click', () => {
+      if (!this.atmosphere?.setAutoCycle) return;
+      const next = !this.atmosphere.isAutoCycle();
+      this.atmosphere.setAutoCycle(next);
+      cycleBtn.textContent = next ? 'Auto Cycle' : 'Paused';
+      cycleBtn.classList.toggle('active', next);
+    });
 
     // FROM Theme Music toggle & live volume sliders
     const musicBtn = document.getElementById('set-music-btn');
@@ -615,6 +721,37 @@ export class TownHUD {
       this.zoneCoordsEl.textContent = `X ${Math.round(pos.x)} · Y ${Math.round(
         camera.position.y
       )} · Z ${Math.round(pos.z)}`;
+
+      // Update Fixed Day/Night Survival Clock & Live Objective
+      const clk = this.atmosphere?.getClockState?.();
+      if (clk && this.clockChipEl) {
+        this.clockChipEl.textContent = `DAY ${clk.day} · ${clk.timeStr} · ${clk.phaseLabel}`;
+        this.clockChipEl.style.color = clk.isNight ? '#ff8b7e' : clk.isDusk ? '#ffd07a' : '#f0cf78';
+        if (clk.mode !== this._lastClockMode) {
+          this._lastClockMode = clk.mode;
+          document.querySelectorAll('[data-time]').forEach((b) => {
+            b.classList.toggle('active', b.dataset.time === clk.mode);
+          });
+          if (clk.isNight && !this.controller.flashlightOn) {
+            this.controller.toggleFlashlight(true);
+          }
+        }
+      }
+      if (this.objectiveEl) {
+        const carrying = this.talismans?.carriedCount ?? 0;
+        const indoors = this.controller._isIndoors?.(pos.x, pos.z);
+        if (clk?.isNight) {
+          this.objectiveEl.textContent = indoors
+            ? `Night ${clk.day}: Hold inside shelter until 06:00 dawn.`
+            : `DANGER: Night Creatures are hunting! Get indoors or into a Talisman car!`;
+        } else if (clk?.isDusk) {
+          this.objectiveEl.textContent = `Dusk (${clk.timeStr}): Creatures awaken at 19:30 — head to shelter now!`;
+        } else if (carrying === 0) {
+          this.objectiveEl.textContent = `Day ${clk?.day ?? 1}: Talk to Sheriff Boyd or townspeople, and find a Talisman before dusk.`;
+        } else {
+          this.objectiveEl.textContent = `Day ${clk?.day ?? 1}: Carrying ${carrying} Talisman${carrying > 1 ? 's' : ''}. Explore Town, Clinic, or Caves — shelter by 19:30!`;
+        }
+      }
 
       const deg = this.controller.getHeadingDegrees();
       const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];

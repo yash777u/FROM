@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LANDMARKS } from '../data/townLayout.js';
 import { getLandmarkBaseHeight, getTerrainHeight } from './terrain.js';
+import { triggerFromLoopEffect } from './fromLoop.js';
 
 /**
  * Procedural carved slate-stone FROM Talisman rune texture (matching the hanging talisman!).
@@ -235,6 +236,29 @@ export class TalismanManager {
     addPickup('tal_lake_pier', 'Forest Lake Pier Talisman', 'brundles_lake', 0.0, 0.35, 9.4);
     addPickup('tal_farway_tree', 'Farway Tree Talisman', 'farway_tree', 0.0, 1.35, 2.1);
 
+    // 3. Distribute 6 Additional Hidden Talismans deep in the Forest!
+    const addWorldPickup = (id, label, wx, wz) => {
+      const wy = getTerrainHeight(wx, wz) + 0.65;
+      const mesh = createTalismanMesh(true);
+      mesh.position.set(wx, wy, wz);
+      this.root.add(mesh);
+      this.pickups.push({
+        id,
+        label,
+        lmId: 'forest',
+        baseY: wy,
+        worldPos: new THREE.Vector3(wx, wy, wz),
+        collected: false,
+        mesh,
+      });
+    };
+    addWorldPickup('tal_forest_nw_cairn', 'NW Forest Cairn Talisman', -155, -135);
+    addWorldPickup('tal_forest_north_ridge', 'North Woods Ridge Talisman', 12, -210);
+    addWorldPickup('tal_forest_ne_stream', 'NE Clinic Forest Talisman', 168, -142);
+    addWorldPickup('tal_forest_east_barn', 'East Barn Woods Talisman', 172, 28);
+    addWorldPickup('tal_forest_sw_cave', 'SW Cave Ridge Talisman', -158, 128);
+    addWorldPickup('tal_forest_south_pine', 'South Forest Trail Talisman', -42, 198);
+
     this._bindEvents();
     this._syncHUD();
   }
@@ -299,20 +323,27 @@ export class TalismanManager {
       const vg = act.target;
       vg.userData.hasCarTalisman = true;
       if (!vg.userData.carTalismanMesh) {
-        const m = createTalismanMesh();
+        const m = createTalismanMesh(true);
         // Hang right from rearview mirror / upper center windshield inside car!
         m.position.set(0, 1.32, 0.48);
         m.scale.setScalar(0.75);
+        m.userData.isTalisman = true;
         vg.add(m);
         vg.userData.carTalismanMesh = m;
       }
       vg.userData.carTalismanMesh.visible = true;
+      vg.userData.carTalismanMesh.userData.isTalisman = true;
       this.inventoryCount--;
+      triggerFromLoopEffect('Talisman hung inside car — Night Creatures cannot enter while you stay inside!');
     } else if (act.type === 'take_car') {
       const vg = act.target;
       vg.userData.hasCarTalisman = false;
-      if (vg.userData.carTalismanMesh) vg.userData.carTalismanMesh.visible = false;
+      if (vg.userData.carTalismanMesh) {
+        vg.userData.carTalismanMesh.visible = false;
+        vg.userData.carTalismanMesh.userData.isTalisman = false;
+      }
       this.inventoryCount++;
+      triggerFromLoopEffect('Removed Talisman from car — Vehicle is no longer protected!');
     }
 
     this._syncHUD();
@@ -345,6 +376,100 @@ export class TalismanManager {
       });
     }
     return list;
+  }
+
+  get carriedCount() {
+    return this.inventoryCount;
+  }
+
+  hasTalismanNear(x, z, radius = 26) {
+    for (let i = 0; i < this.gateSlots.length; i++) {
+      const s = this.gateSlots[i];
+      if (!s.hasTalisman) continue;
+      if (Math.hypot(s.worldPos.x - x, s.worldPos.z - z) <= radius) return true;
+    }
+    return false;
+  }
+
+  findNearestLoosePickup(x, z, maxRadius = 110) {
+    let best = null;
+    let bestD = maxRadius;
+    for (let i = 0; i < this.pickups.length; i++) {
+      const p = this.pickups[i];
+      if (p.collected) continue;
+      const d = Math.hypot(p.worldPos.x - x, p.worldPos.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  npcPickupTalisman(pickup) {
+    if (!pickup || pickup.collected) return false;
+    pickup.collected = true;
+    if (pickup.mesh) pickup.mesh.visible = false;
+    return true;
+  }
+
+  findNearestUnprotectedGateSlot(x, z, maxRadius = 26) {
+    let best = null;
+    let bestD = maxRadius;
+    for (let i = 0; i < this.gateSlots.length; i++) {
+      const s = this.gateSlots[i];
+      if (s.hasTalisman) continue;
+      const d = Math.hypot(s.worldPos.x - x, s.worldPos.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  npcHangTalismanOnSlot(slot) {
+    if (!slot || slot.hasTalisman) return false;
+    slot.hasTalisman = true;
+    if (!slot.mesh) {
+      this._attachMeshToGateSlot(slot);
+    }
+    if (slot.mesh) slot.mesh.visible = true;
+    return true;
+  }
+
+  getSafeTalismanGatePositions() {
+    const out = [];
+    for (let i = 0; i < this.gateSlots.length; i++) {
+      const s = this.gateSlots[i];
+      if (s.hasTalisman) out.push(s.worldPos);
+    }
+    return out;
+  }
+
+  removeNearestGateTalisman(x, z, radius = 14) {
+    let best = null;
+    let bestD = radius;
+    for (let i = 0; i < this.gateSlots.length; i++) {
+      const s = this.gateSlots[i];
+      if (!s.hasTalisman) continue;
+      const d = Math.hypot(s.worldPos.x - x, s.worldPos.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    if (best) {
+      best.hasTalisman = false;
+      if (best.mesh) {
+        best.mesh.parent?.remove(best.mesh);
+        best.mesh = null;
+      }
+      this.inventoryCount += 1;
+      this._syncHUD();
+      return best;
+    }
+    return null;
   }
 
   update(playerPos, isWalkMode, elapsed = 0) {

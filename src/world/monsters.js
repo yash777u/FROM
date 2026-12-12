@@ -1,303 +1,442 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from './terrain.js';
 import { triggerFromLoopEffect } from './fromLoop.js';
+import { buildDetailedCharacterRig, resolveEntityCollisions } from './characterModels.js';
 
 /**
- * All 12 Iconic Canonical FROM Series Night Creatures with retro 1950s/60s outfits,
- * daytime cave sleeping alcoves, nighttime slow stalking patrols across town,
- * dual-form monster transformation, and Talisman / indoor sanctuary rules.
+ * All 12 Iconic Canonical FROM Series Night Creatures with GTA-style articulated rigs,
+ * iconic eerie whisper lines, solid Bus/Building collision, 15-second staring hypnotism,
+ * monster hunting HP/stagger, and the Turning Army mechanic (eaten humans join the monsters!).
  */
 const CREATURE_ROSTER = [
-  { name: 'Smiley', top: 0x3b3028, shirt: 0xd8d4c8, bottom: 0x2c2b29, hair: 0x2a2018, hat: null, patrol: [-42, 68] },
-  { name: 'Milkman', top: 0xe2e2dc, shirt: 0x1e2022, bottom: 0xdadbd4, hair: 0x2c241d, hat: 'cap', patrol: [10, 68] },
-  { name: 'Jasmine', top: 0xd6cdb8, shirt: 0xe6e0d2, bottom: 0x456078, hair: 0x3a261a, hat: null, patrol: [-44, -124] },
-  { name: 'Cowboy', top: 0x5c3e26, shirt: 0x8f4030, bottom: 0x2c3c52, hair: 0x2e2218, hat: 'cowboy', patrol: [52, 68] },
-  { name: 'Grandma', top: 0x76747a, shirt: 0xc8c2b8, bottom: 0x3d3b42, hair: 0xcfd1d2, hat: 'bun', patrol: [-72, 66] },
-  { name: 'The Nurse', top: 0xe6e6e0, shirt: 0xb22822, bottom: 0xe0e0da, hair: 0x4a3424, hat: 'nurse', patrol: [86, -98] },
-  { name: 'The Waitress', top: 0xc99ca4, shirt: 0xeceae2, bottom: 0xc2929a, hair: 0x5a4228, hat: null, patrol: [-56, 78] },
-  { name: 'The Bride', top: 0xe8e4d8, shirt: 0xf2eee4, bottom: 0xe2ded0, hair: 0x281e18, hat: 'veil', patrol: [-84, 34] },
-  { name: 'The Mechanic', top: 0x283442, shirt: 0x3a4654, bottom: 0x222c38, hair: 0x241d18, hat: 'cap', patrol: [80, 64] },
-  { name: 'The Jock', top: 0x6b2228, shirt: 0xdcd5c2, bottom: 0x2b3b4e, hair: 0x3b2c1e, hat: null, patrol: [-18, 56] },
-  { name: 'The Cheerleader', top: 0x9c2828, shirt: 0xeae6dc, bottom: 0x8a2222, hair: 0x6b4e2e, hat: null, patrol: [22, -24] },
-  { name: 'Swing Coat Lady', top: 0x59262e, shirt: 0xc8bca8, bottom: 0x362426, hair: 0x33241c, hat: 'pillbox', patrol: [-22, 118] },
+  {
+    name: 'Smiley',
+    role: 'The Smiling Man',
+    top: 0x3b3028, shirt: 0xd8d4c8, bottom: 0x2c2b29, hair: 0x2a2018, hat: null, tie: 0x5c2424,
+    patrol: [-42, 68],
+    whispers: [
+      "I like this game… why don't you open the door?",
+      "You look tired. Come outside and take a walk with me.",
+      "Just take that little stone down… I won't hurt you.",
+    ],
+  },
+  {
+    name: 'Milkman',
+    role: '1950s Milkman',
+    top: 0xe2e2dc, shirt: 0x1e2022, bottom: 0xdadbd4, hair: 0x2c241d, hat: 'cap', tie: 0x181a1c,
+    patrol: [10, 68],
+    whispers: [
+      "Special delivery… won't you open up?",
+      "It's freezing out here, neighbor. Let me step inside.",
+    ],
+  },
+  {
+    name: 'Jasmine',
+    role: 'Colony House Creature',
+    top: 0xd6cdb8, shirt: 0xe6e0d2, bottom: 0x456078, hair: 0x3a261a, hat: null, skirt: true,
+    patrol: [-44, -124],
+    whispers: [
+      "I'm so lonely out here… just open the window for a second.",
+      "I didn't choose to be like this… please let me in.",
+    ],
+  },
+  {
+    name: 'Cowboy',
+    role: 'Western Gunslinger',
+    top: 0x5c3e26, shirt: 0x8f4030, bottom: 0x2c3c52, hair: 0x2e2218, hat: 'cowboy', tie: 0x992822,
+    patrol: [52, 68],
+    whispers: [
+      "Come on out, partner. You can't hide in there forever.",
+      "You think that door's gonna hold? Step outside.",
+    ],
+  },
+  {
+    name: 'Grandma',
+    role: 'Window Knocking Elder',
+    top: 0x76747a, shirt: 0xc8c2b8, bottom: 0x3d3b42, hair: 0xcfd1d2, hat: 'bun', skirt: true,
+    patrol: [-72, 66],
+    whispers: [
+      "Sweetie… don't you recognize your grandma? Open the window.",
+      "It's so dark out here, dear. Take the talisman down.",
+    ],
+  },
+  {
+    name: 'The Nurse',
+    role: '1950s Ward Nurse',
+    top: 0xe6e6e0, shirt: 0xb22822, bottom: 0xe0e0da, hair: 0x4a3424, hat: 'nurse', skirt: true,
+    patrol: [86, -98],
+    whispers: [
+      "You're hurt… let me take care of you.",
+      "Open the door, honey. Just a quick checkup.",
+    ],
+  },
+  {
+    name: 'The Waitress',
+    role: 'Diner Waitress',
+    top: 0xc99ca4, shirt: 0xeceae2, bottom: 0xc2929a, hair: 0x5a4228, hat: null, skirt: true,
+    patrol: [-56, 78],
+    whispers: [
+      "Coffee's getting cold… step outside and talk to me.",
+      "Why are you staring? Come on out here.",
+    ],
+  },
+  {
+    name: 'The Bride',
+    role: 'Bloodied Wedding Dress',
+    top: 0xe8e4d8, shirt: 0xf2eee4, bottom: 0xe2ded0, hair: 0x281e18, hat: 'veil', skirt: true,
+    patrol: [-84, 34],
+    whispers: [
+      "Wait for me… don't leave me out in the dark.",
+      "Look into my eyes… unlock the door.",
+    ],
+  },
+  {
+    name: 'The Mechanic',
+    role: 'Grease-Stained Mechanic',
+    top: 0x283442, shirt: 0x3a4654, bottom: 0x222c38, hair: 0x241d18, hat: 'cap',
+    patrol: [80, 64],
+    whispers: [
+      "Your engine's dead, friend. Step out of the vehicle.",
+      "I can fix your car… just open the door.",
+    ],
+  },
+  {
+    name: 'The Jock',
+    role: 'Letterman Jacket',
+    top: 0x6b2228, shirt: 0xdcd5c2, bottom: 0x2b3b4e, hair: 0x3b2c1e, hat: null,
+    patrol: [-18, 56],
+    whispers: [
+      "Hey! You remember me from town, right? Let me in!",
+      "Don't just sit in that bus staring… come out!",
+    ],
+  },
+  {
+    name: 'The Cheerleader',
+    role: '1950s Cheerleader',
+    top: 0x9c2828, shirt: 0xeae6dc, bottom: 0x8a2222, hair: 0x6b4e2e, hat: null, skirt: true,
+    patrol: [22, -24],
+    whispers: [
+      "Play with us… it's so much more fun outside.",
+      "Just pull that rock off the door…",
+    ],
+  },
+  {
+    name: 'Swing Coat Lady',
+    role: 'Burgundy Swing Coat',
+    top: 0x59262e, shirt: 0xc8bca8, bottom: 0x362426, hair: 0x33241c, hat: 'pillbox', skirt: true,
+    patrol: [-22, 118],
+    whispers: [
+      "You've been staring at me for so long… come closer.",
+      "Open the door. You know you want to.",
+    ],
+  },
 ];
 
-function buildCreatureMesh(spec) {
-  const root = new THREE.Group();
-  root.name = `Creature_${spec.name.replace(/\s+/g, '_')}`;
-
-  const skinHuman = new THREE.Color(0xd9c2b2);
-  const skinMonster = new THREE.Color(0x9ca49c);
-  const skinMat = new THREE.MeshStandardMaterial({ color: skinHuman.clone(), roughness: 0.78 });
-  const topMat = new THREE.MeshStandardMaterial({ color: spec.top, roughness: 0.9 });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: spec.shirt, roughness: 0.88 });
-  const botMat = new THREE.MeshStandardMaterial({ color: spec.bottom, roughness: 0.92 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: spec.hair, roughness: 0.92 });
-  const bootMat = new THREE.MeshStandardMaterial({ color: 0x1e1a18, roughness: 0.88 });
-  const eyeNormalMat = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.4 });
-  const eyeGlowMat = new THREE.MeshStandardMaterial({
-    color: 0xf4f8d2,
-    emissive: 0xdce68a,
-    emissiveIntensity: 2.2,
-    roughness: 0.2,
-  });
-  const smileMat = new THREE.MeshStandardMaterial({ color: 0x2b0a0a, roughness: 0.5 });
-  const fangMat = new THREE.MeshStandardMaterial({ color: 0xe6e2d2, roughness: 0.35 });
-
-  const mkBox = (w, h, d, mat) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    return m;
-  };
-
-  // Hips & Torso
-  const hips = new THREE.Group();
-  hips.position.y = 0.94;
-  root.add(hips);
-  hips.add(mkBox(0.32, 0.14, 0.2, botMat));
-
-  const torso = new THREE.Group();
-  torso.position.y = 0.08;
-  hips.add(torso);
-  const chest = mkBox(0.38, 0.48, 0.22, topMat);
-  chest.position.y = 0.25;
-  torso.add(chest);
-  const shirt = mkBox(0.12, 0.36, 0.23, shirtMat);
-  shirt.position.set(0, 0.26, 0.005);
-  torso.add(shirt);
-
-  // Head & Creepy Smile / Monster Transformation Overlay (+Z = forward!)
-  const head = new THREE.Group();
-  head.position.y = 0.52;
-  torso.add(head);
-  const skull = mkBox(0.22, 0.25, 0.22, skinMat);
-  skull.position.y = 0.18;
-  head.add(skull);
-
-  const hairTop = mkBox(0.24, 0.09, 0.24, hairMat);
-  hairTop.position.set(0, 0.29, -0.01);
-  head.add(hairTop);
-  const hairBack = mkBox(0.24, 0.2, 0.08, hairMat);
-  hairBack.position.set(0, 0.18, -0.1);
-  head.add(hairBack);
-
-  // Distinct period hat / headpiece
-  if (spec.hat === 'cowboy') {
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.03, 12), topMat);
-    brim.position.y = 0.33;
-    head.add(brim);
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.14, 10), topMat);
-    crown.position.y = 0.4;
-    head.add(crown);
-  } else if (spec.hat === 'cap') {
-    const cap = mkBox(0.23, 0.08, 0.24, topMat);
-    cap.position.set(0, 0.33, 0.01);
-    head.add(cap);
-    const visor = mkBox(0.2, 0.025, 0.12, bootMat);
-    visor.position.set(0, 0.3, 0.15);
-    head.add(visor);
-  } else if (spec.hat === 'nurse') {
-    const nCap = mkBox(0.22, 0.09, 0.1, topMat);
-    nCap.position.set(0, 0.34, -0.02);
-    head.add(nCap);
-    const cross = mkBox(0.05, 0.05, 0.11, shirtMat);
-    cross.position.set(0, 0.34, -0.015);
-    head.add(cross);
-  } else if (spec.hat === 'veil') {
-    const veil = mkBox(0.28, 0.48, 0.04, topMat);
-    veil.position.set(0, 0.12, -0.14);
-    head.add(veil);
-  } else if (spec.hat === 'bun') {
-    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), hairMat);
-    bun.position.set(0, 0.26, -0.14);
-    head.add(bun);
-  } else if (spec.hat === 'pillbox') {
-    const pHat = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.13, 0.08, 10), topMat);
-    pHat.position.set(0, 0.34, 0);
-    head.add(pHat);
-  }
-
-  // Normal eyes + unsettling wide grin
-  const normalEyes = [];
-  const monsterEyes = [];
-  for (const ex of [-0.05, 0.05]) {
-    const ne = mkBox(0.028, 0.022, 0.015, eyeNormalMat);
-    ne.position.set(ex, 0.2, 0.112);
-    head.add(ne);
-    normalEyes.push(ne);
-
-    const me = mkBox(0.036, 0.03, 0.02, eyeGlowMat);
-    me.position.set(ex, 0.2, 0.114);
-    me.visible = false;
-    head.add(me);
-    monsterEyes.push(me);
-  }
-
-  // Human unsettling wide smile (always visible on Smiley & creatures!)
-  const humanSmile = mkBox(spec.name === 'Smiley' ? 0.13 : 0.09, 0.022, 0.014, smileMat);
-  humanSmile.position.set(0, 0.12, 0.112);
-  head.add(humanSmile);
-
-  // Monster Form wide jagged fanged maw (hidden until transformed!)
-  const monsterMaw = new THREE.Group();
-  monsterMaw.visible = false;
-  const mawHole = mkBox(0.16, 0.075, 0.025, smileMat);
-  mawHole.position.set(0, 0.115, 0.114);
-  monsterMaw.add(mawHole);
-  for (const fx of [-0.055, -0.02, 0.02, 0.055]) {
-    const fang = mkBox(0.016, 0.032, 0.02, fangMat);
-    fang.position.set(fx, 0.135, 0.12);
-    monsterMaw.add(fang);
-  }
-  head.add(monsterMaw);
-
-  // Articulated Arms & Legs
-  const makeArm = (side) => {
-    const sh = new THREE.Group();
-    sh.position.set(side * 0.24, 0.44, 0);
-    torso.add(sh);
-    const armMesh = mkBox(0.1, 0.52, 0.1, topMat);
-    armMesh.position.y = -0.24;
-    sh.add(armMesh);
-    const hand = mkBox(0.08, 0.1, 0.08, skinMat);
-    hand.position.y = -0.52;
-    sh.add(hand);
-    return sh;
-  };
-  const leftArm = makeArm(-1);
-  const rightArm = makeArm(1);
-
-  const makeLeg = (side) => {
-    const hip = new THREE.Group();
-    hip.position.set(side * 0.1, -0.05, 0);
-    hips.add(hip);
-    const legMesh = mkBox(0.13, 0.78, 0.13, botMat);
-    legMesh.position.y = -0.39;
-    hip.add(legMesh);
-    const boot = mkBox(0.14, 0.1, 0.22, bootMat);
-    boot.position.set(0, -0.82, 0.03);
-    hip.add(boot);
-    return hip;
-  };
-  const leftLeg = makeLeg(-1);
-  const rightLeg = makeLeg(1);
-
-  let isMonsterForm = false;
-  const setMonsterForm = (on) => {
-    if (on === isMonsterForm) return;
-    isMonsterForm = on;
-    skinMat.color.copy(on ? skinMonster : skinHuman);
-    for (let i = 0; i < normalEyes.length; i++) normalEyes[i].visible = !on;
-    for (let i = 0; i < monsterEyes.length; i++) monsterEyes[i].visible = on;
-    humanSmile.visible = !on;
-    monsterMaw.visible = on;
-  };
-
-  return {
-    root,
-    leftArm,
-    rightArm,
-    leftLeg,
-    rightLeg,
-    head,
-    setMonsterForm,
-  };
-}
-
-/**
- * Manages all 12 canonical FROM Night Creatures:
- * - Day / Mist: sleep motionless inside the Underground Monster Cave alcoves
- *   (attack only if player walks right up to a sleeping creature inside the cave!)
- * - Dusk / Night: emerge from the cave mouth and slowly, calmly stalk the town;
- *   respect Talisman-protected buildings/cars and slash unprotected players in the dark!
- */
 export class MonsterManager {
-  constructor(scene, caveInfo, talismans) {
+  constructor(scene, caveInfo, talismans, colliders = [], floorZones = [], forestPortals = []) {
     this.scene = scene;
     this.caveInfo = caveInfo;
     this.talismans = talismans;
+    this.colliders = colliders;
+    this.floorZones = floorZones;
+    this.forestPortals = forestPortals;
     this.group = new THREE.Group();
     this.group.name = 'FromNightCreatures';
     this.scene.add(this.group);
 
     this.creatures = [];
     this._wasDark = false;
+    this._whisperCooldown = 0;
+    this._whisperHideTimer = 0;
+    this.stareTimer = 0;
+    this.staringCreature = null;
+    this.killedCount = 0;
+    this._lastPlayerPos = new THREE.Vector3();
+    this._camDir = new THREE.Vector3();
 
     const sleepSpots = caveInfo?.sleepSpots || [];
     for (let i = 0; i < CREATURE_ROSTER.length; i++) {
       const spec = CREATURE_ROSTER[i];
       const spot = sleepSpots[i] || { x: -112 + (i - 6) * 2.5, y: 0, z: 170, yaw: Math.PI };
-      const rig = buildCreatureMesh(spec);
-      rig.root.position.set(spot.x, spot.y, spot.z);
-      rig.root.rotation.y = spot.yaw;
-      this.group.add(rig.root);
-
-      this.creatures.push({
-        spec,
-        rig,
-        sleepSpot: spot,
-        x: spot.x,
-        y: spot.y,
-        z: spot.z,
-        yaw: spot.yaw,
-        state: 'sleeping', // 'sleeping' | 'emerging' | 'hunting' | 'returning'
-        cycle: Math.random() * Math.PI * 2,
-        attackCooldown: 0,
-        patrolTarget: new THREE.Vector3(spec.patrol[0], getTerrainHeight(spec.patrol[0], spec.patrol[1]), spec.patrol[1]),
-      });
+      this._spawnCreature(spec, spot, false);
     }
   }
 
-  _playShriek() {
+  _spawnCreature(spec, spot, isTurned = false) {
+    const rig = buildDetailedCharacterRig(spec, { isCreature: true });
+    rig.root.position.set(spot.x, spot.y, spot.z);
+    rig.root.rotation.y = spot.yaw ?? Math.PI;
+    this.group.add(rig.root);
+
+    const c = {
+      spec,
+      rig,
+      sleepSpot: spot,
+      x: spot.x,
+      y: spot.y,
+      z: spot.z,
+      yaw: spot.yaw ?? Math.PI,
+      state: isTurned ? 'hunting' : 'sleeping',
+      cycle: Math.random() * Math.PI * 2,
+      attackCooldown: 0,
+      carHitCooldown: 0,
+      staggerTimer: 0,
+      stunTimer: 0,
+      hp: 100,
+      maxHp: 100,
+      dead: false,
+      isTurned,
+      awakeInCave: false,
+      wakeTimer: 0,
+      patrolTarget: new THREE.Vector3(
+        spec.patrol ? spec.patrol[0] : spot.x,
+        getTerrainHeight(spec.patrol ? spec.patrol[0] : spot.x, spec.patrol ? spec.patrol[1] : spot.z),
+        spec.patrol ? spec.patrol[1] : spot.z
+      ),
+    };
+    if (isTurned) rig.setMonsterForm(true);
+    this.creatures.push(c);
+    return c;
+  }
+
+  /**
+   * Turns an eaten human (NPC or Player) into a permanent member of the Night Creature Army!
+   */
+  addTurnedVictim(name, originalSpec, x, y, z, yaw = 0) {
+    const turnedName = name.startsWith('Turned ') ? name : `Turned ${name}`;
+    const spec = {
+      ...originalSpec,
+      name: turnedName,
+      role: 'Turned Creature',
+      patrol: [x, z],
+      whispers: [
+        `It's me… ${name}… why didn't you save me?`,
+        `Join us outside… it doesn't hurt anymore…`,
+      ],
+    };
+    const spot = {
+      x: this.caveInfo?.sleepSpots?.[0]?.x ?? -112,
+      y: this.caveInfo?.sleepSpots?.[0]?.y ?? -5.2,
+      z: this.caveInfo?.sleepSpots?.[0]?.z ?? 172,
+      yaw,
+    };
+    const c = this._spawnCreature(spec, spot, true);
+    c.x = x;
+    c.y = y;
+    c.z = z;
+    c.rig.root.position.set(x, y, z);
+    triggerFromLoopEffect(`${name} was devoured — and has joined the Night Creature army!`);
+    return c;
+  }
+
+  /**
+   * Returns true if (x, y, z) is strictly inside the dark underground Monster Cave or Tunnels.
+   * During daytime, creatures can NEVER cross outside this dark boundary into sunlight!
+   */
+  _isInsideDarkCave(x, y, z) {
+    // Deep Underground Tunnel Network
+    if (y <= -6.2) return true;
+    // Main Underground Monster Cave (-112 ± 28, z >= 153.5, below surface)
+    if (x >= -140 && x <= -84 && z >= 153.5) return true;
+    return false;
+  }
+
+  /**
+   * Wakes up sleeping cave creatures if a loud noise (gunshot, sprint, jump, horn) occurs nearby!
+   */
+  notifyNoise(x, y, z, radius = 24, source = 'Noise') {
+    let wokeAny = false;
+    for (let i = 0; i < this.creatures.length; i++) {
+      const c = this.creatures[i];
+      if (c.dead || c.state !== 'sleeping') continue;
+      const d = Math.hypot(x - c.x, z - c.z);
+      const dy = Math.abs(y - c.y);
+      if (d <= radius && dy <= 7.5) {
+        c.awakeInCave = true;
+        c.wakeTimer = 16.0;
+        c.rig.setMonsterForm(true);
+        wokeAny = true;
+      }
+    }
+    if (wokeAny) {
+      this._playShriek(false);
+      this._showWhisper('Cave Creatures', `Your ${source.toLowerCase()} echoed through the cave… they are awake!`);
+    }
+    return wokeAny;
+  }
+
+  /**
+   * Used by the Bed Ambush system when a player sleeps in an UNSAFE (untalismaned) room at night.
+   * Places a creature right beside the bed wearing its normal smiling human face, then morphs!
+   */
+  spawnBedAmbush(controller) {
+    if (!controller) return null;
+    const c = this.creatures.find((cr) => !cr.dead) || this.creatures[0];
+    if (!c) return null;
+    const fx = -Math.sin(controller.yaw);
+    const fz = -Math.cos(controller.yaw);
+    c.x = controller.pos.x + fx * 1.45;
+    c.z = controller.pos.z + fz * 1.45;
+    c.y = controller.logicalFootY ?? getTerrainHeight(c.x, c.z);
+    c.yaw = Math.atan2(controller.pos.x - c.x, controller.pos.z - c.z);
+    c.state = 'hunting';
+    c.rig.setMonsterForm(false); // Starts as innocent human face!
+    c.rig.root.position.set(c.x, c.y, c.z);
+    c.rig.root.rotation.y = c.yaw;
+    this._showWhisper(c.spec.name, "Shh… you forgot the Talisman. Sweet dreams…");
+    return c;
+  }
+
+  /**
+   * Deals weapon damage to a Night Creature.
+   * Shooting a creature freezes/staggers it then slows it for 10 full seconds!
+   */
+  damageCreature(c, dmg) {
+    if (!c || c.dead) return { hit: false, killed: false };
+    c.hp = Math.max(0, c.hp - dmg);
+    c.staggerTimer = 0.55;
+    c.stunTimer = 10.0; // 10 seconds total: frozen 3.5s + heavily slowed 6.5s!
+    c.rig.setMonsterForm(true);
+    this._playShriek(false);
+    if (c.hp <= 0) {
+      c.dead = true;
+      c.state = 'slain';
+      c.rig.root.rotation.x = -Math.PI * 0.48;
+      c.rig.root.position.y = c.y + 0.14;
+      this.killedCount += 1;
+      triggerFromLoopEffect(`Slain ${c.spec.name}! (${this.killedCount} Night Creatures hunted)`);
+      return { hit: true, killed: true, name: c.spec.name, hp: 0 };
+    }
+    return { hit: true, killed: false, name: c.spec.name, hp: c.hp, stunned: true };
+  }
+
+  _playShriek(isGrab = false) {
     const ctx = typeof window !== 'undefined' ? window.__FROM_WORLD__?.soundscape?.ctx : null;
     if (!ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
     o.type = 'sawtooth';
-    o.frequency.setValueAtTime(640, now);
-    o.frequency.exponentialRampToValueAtTime(190, now + 0.55);
-    g.gain.setValueAtTime(0.08, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+    o.frequency.setValueAtTime(isGrab ? 780 : 640, now);
+    o.frequency.exponentialRampToValueAtTime(isGrab ? 130 : 190, now + (isGrab ? 1.15 : 0.55));
+    g.gain.setValueAtTime(isGrab ? 0.15 : 0.08, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (isGrab ? 1.2 : 0.58));
     o.connect(g);
     g.connect(ctx.destination);
     o.start(now);
-    o.stop(now + 0.6);
+    o.stop(now + (isGrab ? 1.25 : 0.6));
+
+    if (isGrab) {
+      const sub = ctx.createOscillator();
+      const sg = ctx.createGain();
+      sub.type = 'square';
+      sub.frequency.setValueAtTime(115, now);
+      sub.frequency.exponentialRampToValueAtTime(48, now + 1.3);
+      sg.gain.setValueAtTime(0.11, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 1.35);
+      sub.connect(sg);
+      sg.connect(ctx.destination);
+      sub.start(now);
+      sub.stop(now + 1.4);
+    }
+  }
+
+  _showWhisper(name, line) {
+    if (typeof document === 'undefined') return;
+    const box = document.getElementById('monster-whisper-box');
+    const nameEl = document.getElementById('monster-whisper-name');
+    const textEl = document.getElementById('monster-whisper-text');
+    if (nameEl) nameEl.textContent = `${name} whispers…`;
+    if (textEl) textEl.textContent = `"${line}"`;
+    if (box) box.classList.remove('hidden');
+    this._whisperHideTimer = 4.6;
+  }
+
+  _isInsideProtectedZone(x, z) {
+    if (!this.floorZones || !this.floorZones.length) return false;
+    for (let i = 0; i < this.floorZones.length; i++) {
+      const f = this.floorZones[i];
+      if (!f || f.isCave) continue;
+      if (f.cos !== undefined && f.sin !== undefined) {
+        const dx = x - f.x;
+        const dz = z - f.z;
+        const lx = dx * f.cos - dz * f.sin;
+        const lz = dx * f.sin + dz * f.cos;
+        if (Math.abs(lx) <= f.hx + 0.55 && Math.abs(lz) <= f.hz + 0.55) return true;
+      } else if (Math.abs(x - f.x) <= f.hx + 0.55 && Math.abs(z - f.z) <= f.hz + 0.55) {
+        return true;
+      }
+    }
+    return false;
   }
 
   _isPlayerProtected(controller) {
     if (!controller || controller.mode !== 'walk') return true;
-    // Check if player is inside any building (indoors floor zone)
+    // Inside any building or Bus (floorZones)
     if (controller._isIndoors?.(controller.pos.x, controller.pos.z)) {
       return true;
     }
-    // Check if player is seated inside a car that has a Talisman hanging inside!
+    // Seated inside ANY car that has a Talisman hanging from its rearview mirror!
     if (controller.seatedVehicle?.vehicleGroup) {
       const vg = controller.seatedVehicle.vehicleGroup;
+      if (vg.userData?.hasCarTalisman) return true;
       let hasTalisman = false;
       vg.traverse((o) => {
-        if (o.userData?.isTalisman) hasTalisman = true;
+        if (o.visible && o.userData?.isTalisman) hasTalisman = true;
       });
       if (hasTalisman) return true;
     }
     return false;
   }
 
-  update(dt, timeMode, controller) {
+  getDevRoster() {
+    return this.creatures.map((c) => ({
+      name: c.spec.name,
+      role: c.spec.role || 'Night Creature',
+      kind: 'Monster',
+      x: c.x,
+      y: c.y,
+      z: c.z,
+      status: c.dead
+        ? 'Slain'
+        : c.state === 'sleeping'
+        ? c.awakeInCave
+          ? 'Awake in Cave!'
+          : 'Cave Sleep'
+        : `Hunting (${Math.round(c.hp)} HP)`,
+    }));
+  }
+
+  update(dt, timeMode, controller, npcs = null, corpses = null) {
     const safeDt = Math.min(0.05, dt);
-    const isDark = timeMode === 'night' || timeMode === 'dusk';
+    // Strict FROM Rule: Monsters ONLY come out in total DARKNESS (Night)! Never in Daylight/Mist/Dusk!
+    const isDark = timeMode === 'night';
+
+    if (this._whisperCooldown > 0) this._whisperCooldown -= safeDt;
+    if (this._whisperHideTimer > 0) {
+      this._whisperHideTimer -= safeDt;
+      if (this._whisperHideTimer <= 0 && typeof document !== 'undefined') {
+        document.getElementById('monster-whisper-box')?.classList.add('hidden');
+      }
+    }
 
     // Announce Dusk/Night emergence & Dawn retreat!
     if (isDark && !this._wasDark) {
       this._wasDark = true;
       triggerFromLoopEffect('Darkness falls… The Creatures have left the caves.');
-      // Deploy creatures to emerge from the cave & stalk town!
       for (let i = 0; i < this.creatures.length; i++) {
         const c = this.creatures[i];
+        c.dead = false;
+        c.hp = c.maxHp;
+        c.rig.root.rotation.x = 0;
         c.state = 'hunting';
-        // Place half emerging right outside the cave mouth and half already stalking their town patrol zones
-        if (i < 6 && this.caveInfo?.caveExitWorld) {
+        if (this.forestPortals?.length && i < 8 && !c.isTurned) {
+          // Emerge from the 4 Hidden Forest Cave Portals all around town!
+          const p = this.forestPortals[i % this.forestPortals.length];
+          c.x = p.x + ((i % 2) * 2 - 1) * 2.2;
+          c.z = p.z + (i < 4 ? 2.4 : -2.4);
+          c.y = getTerrainHeight(c.x, c.z);
+        } else if (i < 6 && this.caveInfo?.caveExitWorld && !c.isTurned) {
           const ex = this.caveInfo.caveExitWorld;
           c.x = ex.x + (i - 2.5) * 3.2;
           c.z = ex.z - (i % 3) * 4.5;
@@ -310,60 +449,264 @@ export class MonsterManager {
       }
     } else if (!isDark && this._wasDark) {
       this._wasDark = false;
-      triggerFromLoopEffect('Daybreak… The Creatures have retreated into the caves.');
-      // Return all creatures immediately into their underground cave sleeping alcoves!
+      this.stareTimer = 0;
+      this.staringCreature = null;
+      triggerFromLoopEffect('Daybreak… All Creatures have retreated deep into the dark caves to sleep.');
       for (let i = 0; i < this.creatures.length; i++) {
         const c = this.creatures[i];
         c.state = 'sleeping';
+        c.awakeInCave = false;
+        c.wakeTimer = 0;
         c.x = c.sleepSpot.x;
         c.y = c.sleepSpot.y;
         c.z = c.sleepSpot.z;
         c.yaw = c.sleepSpot.yaw;
+        c.rig.root.rotation.x = 0;
         c.rig.setMonsterForm(false);
       }
     }
 
     const playerPos = controller?.pos;
+    const playerFootY = controller?.logicalFootY ?? 0;
     const playerProtected = this._isPlayerProtected(controller);
     const playerAlive = !!(controller && !controller.isDead && controller.mode === 'walk');
 
+    // Detect player movement noise inside the dark cave during daytime (sprinting or jumping wakes sleeping creatures!)
+    if (!isDark && playerAlive && playerPos && this._isInsideDarkCave(playerPos.x, playerFootY, playerPos.z)) {
+      if (controller.isSprinting) {
+        this.notifyNoise(playerPos.x, playerFootY, playerPos.z, 18, 'Sprinting footsteps');
+      } else if (!controller.grounded) {
+        this.notifyNoise(playerPos.x, playerFootY, playerPos.z, 16, 'Jumping');
+      }
+    }
+
+    // Detect if player is standing still & staring at a creature at night (15s -> Hypnotism!)
+    let playerMovedDist = 0;
+    if (playerPos) {
+      playerMovedDist = Math.hypot(playerPos.x - this._lastPlayerPos.x, playerPos.z - this._lastPlayerPos.z);
+      this._lastPlayerPos.copy(playerPos);
+    }
+    let currentlyStaredAt = null;
+    if (controller?.camera) {
+      controller.camera.getWorldDirection(this._camDir);
+    }
+
     for (let i = 0; i < this.creatures.length; i++) {
       const c = this.creatures[i];
+      if (c.dead) continue;
       if (c.attackCooldown > 0) c.attackCooldown = Math.max(0, c.attackCooldown - safeDt);
+      if (c.carHitCooldown > 0) c.carHitCooldown = Math.max(0, c.carHitCooldown - safeDt);
+
+      // Solid Moving-Car Collision & Ramming Physics against Monsters (cars NEVER pass through creatures!)
+      const activeCarVg = controller?.seatedVehicle?.vehicleGroup;
+      const activeDriver = controller?.seatedVehicle?.vehicleDriver;
+      if (activeCarVg && isDark) {
+        const cdx = c.x - activeCarVg.position.x;
+        const cdz = c.z - activeCarVg.position.z;
+        const cd = Math.hypot(cdx, cdz) || 0.01;
+        if (cd < 2.55) {
+          const nx = cdx / cd;
+          const nz = cdz / cd;
+          const carSpd = activeDriver ? Math.abs(activeDriver.state?.speed || 0) : 0;
+          if (carSpd >= 3.8 && c.carHitCooldown <= 0) {
+            c.carHitCooldown = 0.85;
+            // Solid vehicle ramming impact: slow/jolt car, knock monster flying back & deal heavy damage!
+            if (activeDriver?.state) activeDriver.state.speed *= 0.55;
+            c.x = activeCarVg.position.x + nx * 4.4;
+            c.z = activeCarVg.position.z + nz * 4.4;
+            c.y = getTerrainHeight(c.x, c.z);
+            this.damageCreature(c, 48);
+          } else {
+            // Low-speed solid bump: push monster cleanly outside car hull!
+            c.x = activeCarVg.position.x + nx * 2.65;
+            c.z = activeCarVg.position.z + nz * 2.65;
+            c.y = getTerrainHeight(c.x, c.z);
+          }
+          c.rig.root.position.set(c.x, c.y, c.z);
+          if (c.dead) continue;
+        }
+      }
+      if (c.staggerTimer > 0) {
+        c.staggerTimer = Math.max(0, c.staggerTimer - safeDt);
+        c.rig.torso.rotation.x = -0.38 * (c.staggerTimer / 0.55);
+        continue;
+      } else {
+        c.rig.torso.rotation.x = 0;
+      }
+
+      // 10-Second Bullet Freeze / Heavy Slow Effect!
+      let stunSpeedMult = 1.0;
+      if (c.stunTimer > 0) {
+        c.stunTimer = Math.max(0, c.stunTimer - safeDt);
+        if (c.stunTimer > 6.5) {
+          // First 3.5 seconds: COMPLETELY FROZEN / reeling in place!
+          c.rig.torso.rotation.x = -0.18 + Math.sin(c.stunTimer * 18) * 0.06;
+          c.rig.leftArm.rotation.x = -0.85;
+          c.rig.rightArm.rotation.x = -0.85;
+          c.rig.leftLeg.rotation.x = 0;
+          c.rig.rightLeg.rotation.x = 0;
+          continue;
+        } else {
+          // Remaining 6.5 seconds: crippled slow shambling (30% speed)!
+          stunSpeedMult = 0.3;
+        }
+      }
 
       const distToPlayer = playerPos ? Math.hypot(playerPos.x - c.x, playerPos.z - c.z) : 999;
 
-      if (!isDark) {
-        // DAY / MIST: Standing completely motionless in cave trance unless player walks right into them!
-        c.rig.root.position.set(c.sleepSpot.x, c.sleepSpot.y, c.sleepSpot.z);
-        c.rig.root.rotation.y = c.sleepSpot.yaw;
+      // Active Horror Grab & Eating Sequence
+      if (controller?.horrorGrab && controller.horrorGrab.creature === c) {
+        const grabT = controller.horrorGrab.elapsed || 0;
+        // If Bed Ambush, start with smiling human face for 0.65s then SNAP into horrifying FROM Monster face!
+        const morphNow = !controller.horrorGrab.humanReveal || grabT >= 0.65;
+        c.rig.setMonsterForm(morphNow);
+        const biteWave = Math.sin(grabT * 18);
+        const lungeZ = morphNow ? Math.max(0, Math.sin(grabT * 9)) * 0.22 : 0;
+        const dirX = Math.sin(c.yaw);
+        const dirZ = Math.cos(c.yaw);
+        c.x = playerPos.x - dirX * (0.86 - lungeZ);
+        c.z = playerPos.z - dirZ * (0.86 - lungeZ);
+        c.y = controller.logicalFootY ?? getTerrainHeight(c.x, c.z);
+        c.yaw = Math.atan2(playerPos.x - c.x, playerPos.z - c.z);
+
+        c.rig.root.position.set(c.x, c.y, c.z);
+        c.rig.root.rotation.y = c.yaw;
+        c.rig.head.rotation.x = morphNow ? 0.22 + biteWave * 0.28 : -0.05;
+        c.rig.head.rotation.z = Math.cos(grabT * 13) * (morphNow ? 0.14 : 0.06);
+        if (c.rig.monsterMaw) c.rig.monsterMaw.scale.y = 0.85 + Math.abs(biteWave) * 0.65;
+        c.rig.leftArm.rotation.x = morphNow ? -1.65 + Math.sin(grabT * 14) * 0.42 : -0.8;
+        c.rig.rightArm.rotation.x = morphNow ? -1.65 - Math.sin(grabT * 14) * 0.42 : -0.8;
+        c.rig.leftArm.rotation.z = 0.28;
+        c.rig.rightArm.rotation.z = -0.28;
         c.rig.leftLeg.rotation.x = 0;
         c.rig.rightLeg.rotation.x = 0;
+        continue;
+      } else {
+        c.rig.head.rotation.set(0, 0, 0);
+        c.rig.leftArm.rotation.z = 0;
+        c.rig.rightArm.rotation.z = 0;
+        if (c.rig.monsterMaw) c.rig.monsterMaw.scale.y = 1;
+      }
 
-        const provoked = playerAlive && distToPlayer < 2.6 && Math.abs((controller.logicalFootY ?? 0) - c.sleepSpot.y) < 2.2;
-        c.rig.setMonsterForm(provoked);
-        if (provoked) {
-          c.rig.leftArm.rotation.x = -1.35;
-          c.rig.rightArm.rotation.x = -1.35;
-          c.rig.root.rotation.y = Math.atan2(playerPos.x - c.sleepSpot.x, playerPos.z - c.sleepSpot.z);
-          if (distToPlayer < 1.75 && c.attackCooldown <= 0) {
-            c.attackCooldown = 1.6;
-            this._playShriek();
-            controller.damagePlayer?.(32, `Disturbed ${c.spec.name} in the Cave`);
-          }
-        } else {
-          c.rig.leftArm.rotation.x = 0;
-          c.rig.rightArm.rotation.x = 0;
+      if (!isDark) {
+        // DAY / MIST / DUSK: All creatures hide deep in the dark caves & sleep until a NOISE wakes them up!
+        // Even if woken by noise, they STAY STRICTLY INSIDE THE DARK CAVE and NEVER step out into daylight!
+        const bumpedWhileSleeping =
+          playerAlive &&
+          distToPlayer < 2.4 &&
+          Math.abs(playerFootY - c.y) < 2.2 &&
+          this._isInsideDarkCave(playerPos.x, playerFootY, playerPos.z);
+
+        if (bumpedWhileSleeping && !c.awakeInCave) {
+          c.awakeInCave = true;
+          c.wakeTimer = 16.0;
+          this._playShriek(false);
+          this._showWhisper(c.spec.name, "You woke me up in the dark…");
         }
+
+        if (c.awakeInCave) {
+          c.wakeTimer -= safeDt;
+          const playerInCave = playerAlive && this._isInsideDarkCave(playerPos.x, playerFootY, playerPos.z);
+          c.rig.setMonsterForm(true);
+
+          if (playerInCave && distToPlayer < 32) {
+            // Stalk the intruder ONLY inside the dark cave!
+            const dx = playerPos.x - c.x;
+            const dz = playerPos.z - c.z;
+            const d = Math.hypot(dx, dz) || 1;
+            c.yaw = Math.atan2(dx, dz);
+            if (d > 1.35) {
+              const step = 2.65 * safeDt;
+              const nx = c.x + (dx / d) * step;
+              const nz = c.z + (dz / d) * step;
+              // HARD DAYLIGHT BARRIER: Refuse to step outside the dark cave!
+              if (this._isInsideDarkCave(nx, c.y, nz)) {
+                const resolved = resolveEntityCollisions(nx, nz, c.y, 0.52, this.colliders);
+                if (this._isInsideDarkCave(resolved.x, c.y, resolved.z)) {
+                  c.x = resolved.x;
+                  c.z = resolved.z;
+                }
+              }
+              c.cycle += safeDt * 5.0;
+              const sw = Math.sin(c.cycle) * 0.45;
+              c.rig.leftLeg.rotation.x = sw;
+              c.rig.rightLeg.rotation.x = -sw;
+              c.rig.leftArm.rotation.x = -1.25;
+              c.rig.rightArm.rotation.x = -1.25;
+            }
+            if (d < 1.85 && c.attackCooldown <= 0 && !controller.horrorGrab) {
+              c.attackCooldown = 3.2;
+              this._playShriek(true);
+              controller.startHorrorGrab?.(c, 58, 2.2);
+            }
+          } else {
+            // Player escaped into the daylight -> creature STOPS in the dark shadows & retreats to sleep!
+            c.rig.leftArm.rotation.x = -0.9;
+            c.rig.rightArm.rotation.x = -0.9;
+            if (c.wakeTimer <= 0) {
+              const dx = c.sleepSpot.x - c.x;
+              const dz = c.sleepSpot.z - c.z;
+              const d = Math.hypot(dx, dz);
+              if (d > 0.6) {
+                const step = Math.min(d, 2.2 * safeDt);
+                c.x += (dx / d) * step;
+                c.z += (dz / d) * step;
+                c.yaw = Math.atan2(dx, dz);
+                c.cycle += safeDt * 4.0;
+                const sw = Math.sin(c.cycle) * 0.4;
+                c.rig.leftLeg.rotation.x = sw;
+                c.rig.rightLeg.rotation.x = -sw;
+              } else {
+                c.awakeInCave = false;
+                c.rig.setMonsterForm(false);
+              }
+            }
+          }
+          c.rig.root.position.set(c.x, c.y, c.z);
+          c.rig.root.rotation.y = c.yaw;
+          continue;
+        }
+
+        // Deep motionless sleep in cave alcove
+        c.x = c.sleepSpot.x;
+        c.y = c.sleepSpot.y;
+        c.z = c.sleepSpot.z;
+        c.yaw = c.sleepSpot.yaw;
+        c.rig.root.position.set(c.x, c.y, c.z);
+        c.rig.root.rotation.y = c.yaw;
+        c.rig.setMonsterForm(false);
+        c.rig.leftLeg.rotation.x = 0;
+        c.rig.rightLeg.rotation.x = 0;
+        c.rig.leftArm.rotation.x = 0;
+        c.rig.rightArm.rotation.x = 0;
         continue;
       }
 
-      // DUSK / NIGHT: Slow, eerie, relentless FROM stalking! (Creatures NEVER run!)
+      // NIGHT: Actively hunt closest unprotected human NPC OR player!
       let tx = c.patrolTarget.x;
       let tz = c.patrolTarget.z;
       let stalkingPlayer = false;
+      let targetNpc = null;
 
-      if (playerAlive && distToPlayer < 58) {
+      // Always check for vulnerable human NPCs outdoors (or in unprotected houses!)
+      let bestNpcDist = 48;
+      if (npcs?.npcs?.length) {
+        for (let k = 0; k < npcs.npcs.length; k++) {
+          const n = npcs.npcs[k];
+          if (n.dead || n.state === 'Sheltered (Talisman Safe)') continue;
+          const nd = Math.hypot(n.x - c.x, n.z - c.z);
+          if (nd < bestNpcDist) {
+            bestNpcDist = nd;
+            targetNpc = n;
+          }
+        }
+      }
+
+      if (targetNpc && (!playerAlive || playerProtected || bestNpcDist < distToPlayer)) {
+        tx = targetNpc.x;
+        tz = targetNpc.z;
+      } else if (playerAlive && distToPlayer < 58) {
+        targetNpc = null;
         stalkingPlayer = true;
         tx = playerPos.x;
         tz = playerPos.z;
@@ -372,14 +715,28 @@ export class MonsterManager {
       const dx = tx - c.x;
       const dz = tz - c.z;
       const d = Math.hypot(dx, dz);
-      const stopDist = stalkingPlayer && playerProtected ? 4.8 : 1.35;
-      const moveSpeed = stalkingPlayer ? 2.85 : 1.85; // Calm, steady walking pace!
+      const inProtectedCar = !!(stalkingPlayer && playerProtected && controller?.seatedVehicle?.vehicleGroup);
+      const stopDist = inProtectedCar ? 3.85 : stalkingPlayer && playerProtected ? 5.2 : 1.35;
+      const moveSpeed = (stalkingPlayer || targetNpc ? 2.85 : 1.85) * stunSpeedMult;
 
       if (d > stopDist) {
-        const vx = (dx / d) * moveSpeed * safeDt;
-        const vz = (dz / d) * moveSpeed * safeDt;
-        c.x += vx;
-        c.z += vz;
+        const nextX = c.x + (dx / d) * moveSpeed * safeDt;
+        const nextZ = c.z + (dz / d) * moveSpeed * safeDt;
+
+        // Solid Bus, Building & Protected Car hull collision + never cross into protected indoor zones!
+        const carVg = controller?.seatedVehicle?.vehicleGroup;
+        const hitsProtectedCar =
+          inProtectedCar &&
+          carVg &&
+          Math.hypot(nextX - carVg.position.x, nextZ - carVg.position.z) < 3.4;
+
+        if (!hitsProtectedCar && !this._isInsideProtectedZone(nextX, nextZ)) {
+          const resolved = resolveEntityCollisions(nextX, nextZ, c.y, 0.58, this.colliders);
+          if (!this._isInsideProtectedZone(resolved.x, resolved.z)) {
+            c.x = resolved.x;
+            c.z = resolved.z;
+          }
+        }
         c.y = getTerrainHeight(c.x, c.z);
         c.yaw = Math.atan2(dx, dz);
         c.cycle += safeDt * (stalkingPlayer ? 5.2 : 3.6);
@@ -392,8 +749,19 @@ export class MonsterManager {
         c.yaw = Math.atan2(dx, dz);
         c.rig.leftLeg.rotation.x = 0;
         c.rig.rightLeg.rotation.x = 0;
-        if (!stalkingPlayer) {
-          // Pick a gentle nearby patrol wander offset around its town zone
+
+        if (stalkingPlayer && playerProtected) {
+          // Staring eerie animation outside windows / bus: head tilt + slow beckoning wave + iconic whisper!
+          c.cycle += safeDt * 2.4;
+          c.rig.head.rotation.z = Math.sin(c.cycle * 0.7) * 0.22;
+          c.rig.rightArm.rotation.x = -1.15 + Math.sin(c.cycle * 1.6) * 0.25;
+          c.rig.leftArm.rotation.x = -0.15;
+          if (this._whisperCooldown <= 0 && c.spec.whispers?.length) {
+            this._whisperCooldown = 7.5;
+            const line = c.spec.whispers[Math.floor(Math.random() * c.spec.whispers.length)];
+            this._showWhisper(c.spec.name, line);
+          }
+        } else if (!stalkingPlayer && !targetNpc) {
           c.patrolTarget.set(
             c.spec.patrol[0] + (Math.random() - 0.5) * 28,
             0,
@@ -402,23 +770,64 @@ export class MonsterManager {
         }
       }
 
-      // Transform into Monster Form when close to player at night!
-      const closeThreat = playerAlive && distToPlayer < 14.0;
-      c.rig.setMonsterForm(closeThreat);
-      if (closeThreat && !playerProtected) {
+      // Check if player is staring directly at this creature (for 15s Hypnotism!)
+      if (playerAlive && distToPlayer < 22 && !controller.hypnotized && !controller.horrorGrab) {
+        const toMx = (c.x - playerPos.x) / Math.max(0.01, distToPlayer);
+        const toMz = (c.z - playerPos.z) / Math.max(0.01, distToPlayer);
+        const dot = toMx * this._camDir.x + toMz * this._camDir.z;
+        if (dot > 0.58) {
+          currentlyStaredAt = c;
+          // Creature locks eyes right back at you with eerie head tilt
+          c.yaw = Math.atan2(playerPos.x - c.x, playerPos.z - c.z);
+          c.rig.head.rotation.z = 0.2;
+        }
+      }
+
+      // Monster Form when close & attacking unprotected target (stays smiling human when trying to lure through glass!)
+      const closeThreat = playerAlive && !playerProtected && distToPlayer < 12.0;
+      c.rig.setMonsterForm(closeThreat || (targetNpc && d < 6.0));
+      if (closeThreat) {
         c.rig.leftArm.rotation.x = -1.28;
         c.rig.rightArm.rotation.x = -1.28;
       }
 
-      // Attack unprotected player caught in the dark!
-      if (playerAlive && !playerProtected && distToPlayer < 1.7 && c.attackCooldown <= 0) {
-        c.attackCooldown = 1.5;
-        this._playShriek();
-        controller.damagePlayer?.(34, `Killed by ${c.spec.name}`);
+      // Catch unprotected human NPC -> Monster chooses based on its twisted mood:
+      // 1) Devour & Turn into Monster Army, 2) Leave Dead Body right there, or 3) Lay Body in Town to Terrify You!
+      if (targetNpc && d < 1.85 && c.attackCooldown <= 0) {
+        c.attackCooldown = 4.5;
+        this._playShriek(true);
+        const moodRoll = Math.random();
+        const mood = moodRoll < 0.34 ? 'turn' : moodRoll < 0.67 ? 'leave_body' : 'display_body';
+        npcs.handleMonsterKill?.(targetNpc, this, corpses, mood, c.spec.name);
+      }
+
+      // Catch unprotected player in the dark -> Horror Grab & Eating!
+      if (playerAlive && !playerProtected && distToPlayer < 1.85 && c.attackCooldown <= 0 && !controller.horrorGrab) {
+        c.attackCooldown = 3.4;
+        this._playShriek(true);
+        controller.startHorrorGrab?.(c, 62, 2.2);
       }
 
       c.rig.root.position.set(c.x, c.y, c.z);
       c.rig.root.rotation.y = c.yaw;
+    }
+
+    // 15-Second Staring Hypnotism Logic
+    if (currentlyStaredAt && playerMovedDist < 0.08 && !controller.hypnotized && !controller.horrorGrab) {
+      this.stareTimer += safeDt;
+      this.staringCreature = currentlyStaredAt;
+      if (this.stareTimer >= 8.0 && this.stareTimer < 8.1) {
+        this._showWhisper(
+          currentlyStaredAt.spec.name,
+          "Don't look away… keep watching me… open the door…"
+        );
+      }
+      if (this.stareTimer >= 15.0) {
+        this.stareTimer = 0;
+        controller.startHypnotism?.(currentlyStaredAt);
+      }
+    } else {
+      this.stareTimer = Math.max(0, this.stareTimer - safeDt * 2.5);
     }
   }
 }

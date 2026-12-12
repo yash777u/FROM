@@ -448,30 +448,84 @@ export function createAtmosphere(
   const mist = createMistParticles(quality === 'low' ? 90 : 180);
   scene.add(mist.points);
 
-  let currentMode = 'day';
+  // Fixed 24-hour Day/Night Survival Clock (6 real minutes = 1 full 24h cycle)
+  const CYCLE_DURATION_SEC = 360;
+  let dayCount = 1;
+  let timeHours = 8.5; // Starts at 08:30 AM Day 1 (Daylight)
+  let autoCycle = true;
+
+  function phaseForHour(h) {
+    if (h >= 6.0 && h < 13.5) return 'sunny';
+    if (h >= 13.5 && h < 17.5) return 'day';
+    if (h >= 17.5 && h < 19.5) return 'dusk';
+    return 'night';
+  }
+
+  function labelForMode(mode) {
+    if (mode === 'sunny') return 'DAYLIGHT';
+    if (mode === 'day') return 'MIST';
+    if (mode === 'dusk') return 'DUSK';
+    return 'NIGHT';
+  }
+
+  function formatHours(h) {
+    const wrapped = ((h % 24) + 24) % 24;
+    const hh = Math.floor(wrapped);
+    const mm = Math.floor((wrapped - hh) * 60);
+    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  }
+
+  let currentMode = phaseForHour(timeHours);
+  const initPreset = PRESETS[currentMode] || PRESETS.day;
   const current = {
-    skyTop: PRESETS.day.skyTop.clone(),
-    skyHorizon: PRESETS.day.skyHorizon.clone(),
-    skyBottom: PRESETS.day.skyBottom.clone(),
-    fogColor: PRESETS.day.fogColor.clone(),
-    fogDensity: PRESETS.day.fogDensity,
-    sunColor: PRESETS.day.sunColor.clone(),
-    sunIntensity: PRESETS.day.sunIntensity,
-    sunPos: PRESETS.day.sunPos.clone(),
-    hemiSky: PRESETS.day.hemiSky.clone(),
-    hemiGround: PRESETS.day.hemiGround.clone(),
-    hemiIntensity: PRESETS.day.hemiIntensity,
-    windowEmissive: PRESETS.day.windowEmissive,
-    signEmissive: PRESETS.day.signEmissive,
-    lampEmissive: PRESETS.day.lampEmissive,
-    pointLightIntensity: PRESETS.day.pointLightIntensity,
-    exposure: PRESETS.day.exposure,
+    skyTop: initPreset.skyTop.clone(),
+    skyHorizon: initPreset.skyHorizon.clone(),
+    skyBottom: initPreset.skyBottom.clone(),
+    fogColor: initPreset.fogColor.clone(),
+    fogDensity: initPreset.fogDensity,
+    sunColor: initPreset.sunColor.clone(),
+    sunIntensity: initPreset.sunIntensity,
+    sunPos: initPreset.sunPos.clone(),
+    hemiSky: initPreset.hemiSky.clone(),
+    hemiGround: initPreset.hemiGround.clone(),
+    hemiIntensity: initPreset.hemiIntensity,
+    windowEmissive: initPreset.windowEmissive,
+    signEmissive: initPreset.signEmissive,
+    lampEmissive: initPreset.lampEmissive,
+    pointLightIntensity: initPreset.pointLightIntensity,
+    exposure: initPreset.exposure,
   };
 
-  function setTimeMode(mode) {
+  function setTimeMode(mode, syncClock = true) {
     if (PRESETS[mode]) {
       currentMode = mode;
+      if (syncClock) {
+        if (mode === 'sunny') timeHours = 10.0;
+        else if (mode === 'day') timeHours = 15.0;
+        else if (mode === 'dusk') timeHours = 18.25;
+        else if (mode === 'night') timeHours = 22.0;
+      }
     }
+  }
+
+  function setAutoCycle(enabled) {
+    autoCycle = !!enabled;
+  }
+
+  function getClockState() {
+    const h = ((timeHours % 24) + 24) % 24;
+    const isNight = currentMode === 'night';
+    const isDusk = currentMode === 'dusk';
+    return {
+      day: dayCount,
+      hours: h,
+      timeStr: formatHours(h),
+      mode: currentMode,
+      phaseLabel: labelForMode(currentMode),
+      autoCycle,
+      isNight,
+      isDusk,
+    };
   }
 
   function setShadowQuality(q) {
@@ -485,7 +539,15 @@ export function createAtmosphere(
     }
   }
 
-  function update(dt, elapsed, cameraPos, isAerial = false) {
+  function update(dt, elapsed, cameraPos, isAerial = false, pauseClock = false) {
+    if (autoCycle && !pauseClock) {
+      timeHours += (dt / CYCLE_DURATION_SEC) * 24;
+      if (timeHours >= 24) {
+        timeHours -= 24;
+        dayCount += 1;
+      }
+      currentMode = phaseForHour(timeHours);
+    }
     const target = PRESETS[currentMode];
     const k = Math.min(1, dt * 3.2);
 
@@ -620,8 +682,25 @@ export function createAtmosphere(
     mist.update(dt);
   }
 
+  function skipToDawn() {
+    if (timeHours >= 13.5 || timeHours < 6.0) {
+      if (timeHours >= 13.5) dayCount += 1;
+      timeHours = 6.25; // 06:15 AM Daylight
+      currentMode = phaseForHour(timeHours);
+    } else {
+      // If sleeping in the morning, rest briefly (+2 hours)
+      timeHours += 2.0;
+      currentMode = phaseForHour(timeHours);
+    }
+    return getClockState();
+  }
+
   return {
     setTimeMode,
+    setAutoCycle,
+    isAutoCycle: () => autoCycle,
+    getClockState,
+    skipToDawn,
     setShadowQuality,
     update,
     getTimeMode: () => currentMode,
