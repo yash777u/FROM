@@ -117,10 +117,10 @@
               <div id="player-stam-fill"></div>
             </div>
           </div>
-          <div id="objective-card" class="objective-card">
-            <div class="obj-label">SURVIVAL OBJECTIVE</div>
+          <button id="objective-card" class="objective-card" type="button" title="Open Story & Clue Journal (J)">
+            <div id="objective-chapter" class="obj-label">CH 1 · THE FALLEN TREE</div>
             <div id="objective-text" class="obj-text">Talk to Sheriff Boyd &amp; find shelter before Dusk (17:30)</div>
-          </div>
+          </button>
           <div id="weapon-hud" class="weapon-hud-card" title="Backpack: 2 Weapons Max · 50 Bullets Max">
             <div class="weapon-hud-row">
               <button id="weapon-slot-1" class="weapon-slot-btn" type="button">1: Empty</button>
@@ -149,14 +149,6 @@
             ☰
           </button>
           <button
-            id="btn-fullscreen-top"
-            class="fs-top-pill"
-            type="button"
-            title="Toggle Fullscreen"
-          >
-            ⛶ FULLSCREEN
-          </button>
-          <button
             id="minimap-btn"
             class="minimap-shell"
             type="button"
@@ -180,8 +172,8 @@
           <button class="tool-btn" id="btn-fullscreen" type="button" title="Toggle Fullscreen">
             ⛶ Full
           </button>
-          <button class="tool-btn" id="btn-rules" type="button" title="Story, Rules & Survival Guide">
-            📖 Story &amp; Rules
+          <button class="tool-btn" id="btn-rules" type="button" title="Storyline, Clue Journal & Survival Rules (J)">
+            📖 Story &amp; Journal
           </button>
           <button class="tool-btn" id="btn-settings" type="button" title="Game & Developer Settings">
             ⚙ Settings
@@ -305,7 +297,7 @@
               <button id="mob-open-map" class="tool-btn" type="button">🗺 Town Map</button>
               <button id="mob-toggle-view" class="tool-btn active" type="button">👁 3rd View</button>
               <button id="mob-toggle-fs" class="tool-btn" type="button">⛶ Fullscreen</button>
-              <button id="mob-open-rules" class="tool-btn" type="button">📖 Story &amp; Rules</button>
+              <button id="mob-open-rules" class="tool-btn" type="button">📖 Story &amp; Journal</button>
               <button id="mob-open-settings" class="tool-btn" type="button">⚙ Settings &amp; Dev</button>
             </div>
             <div class="settings-section-title">OPTIONAL HUD PANELS</div>
@@ -332,6 +324,66 @@
       <!-- FROM Inescapable Loop Mist Flash & Whisper -->
       <div id="loop-mist-flash" aria-hidden="true"></div>
       <div id="loop-toast" class="loop-toast" aria-live="polite"></div>
+
+      <!-- Non-Blocking Chapter / Broadcast Story Banner -->
+      <div id="story-banner" class="story-banner hidden" aria-live="polite">
+        <div id="story-banner-kicker" class="story-banner-kicker">CHAPTER 1 · ARRIVAL IN FROMVILLE</div>
+        <div id="story-banner-title" class="story-banner-title">THE FALLEN TREE</div>
+        <div id="story-banner-sub" class="story-banner-sub">Speak with Sheriff Boyd Stevens or Tian-Chen Liu to learn how the town survives.</div>
+      </div>
+
+      <!-- Choosing Ceremony Modal (Chapter 2) -->
+      <div id="story-choice-modal" class="modal-hidden" role="dialog" aria-modal="true" aria-label="Choosing Ceremony">
+        <div class="modal-backdrop"></div>
+        <div class="settings-panel story-ceremony-panel">
+          <div class="modal-header">
+            <div>
+              <h2>THE CHOOSING CEREMONY</h2>
+              <p>Pick up the stone for Town, or the earth for Colony House.</p>
+            </div>
+          </div>
+          <div class="settings-body">
+            <p class="rules-p" style="margin-bottom:12px;">
+              Every newcomer chooses where they will belong in Fromville. Both sanctuaries live by the same Talismans, yet each guards the town in its own way.
+            </p>
+            <div class="story-choice-grid">
+              <button id="btn-choose-town" class="story-choice-card" type="button">
+                <div class="choice-title">Choose Town (Sheriff Boyd)</div>
+                <div class="choice-desc">Stand watch along Main Street, the Post Office, Diner, and Clinic with Boyd and Kenny.</div>
+              </button>
+              <button id="btn-choose-colony" class="story-choice-card" type="button">
+                <div class="choice-title">Choose Colony House (Donna)</div>
+                <div class="choice-desc">Join the hilltop manor community with Donna, Victor, Ellis, and Fatima overlooking the valley.</div>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Act I Epilogue / Act II Carry-On Unlock Modal (Chapter 7) -->
+      <div id="story-epilogue-modal" class="modal-hidden" role="dialog" aria-modal="true" aria-label="Act I Complete">
+        <div class="modal-backdrop"></div>
+        <div class="settings-panel story-ceremony-panel">
+          <div class="modal-header">
+            <div>
+              <h2>ACT I COMPLETE · VISION OF THE LIGHTHOUSE</h2>
+              <p>Beyond the Farway Tree, a lonely beam cuts through black mist…</p>
+            </div>
+          </div>
+          <div class="settings-body">
+            <p class="rules-p" style="margin-bottom:10px;">
+              Inside the hollow trunk, you glimpsed a stone Lighthouse towering above the treeline before the valley spat you back out alive.
+            </p>
+            <p class="rules-p" style="margin-bottom:14px;">
+              <strong>Act II: The Long Winter</strong> has begun. Carry on surviving as long as you can—fortify doorways with Talismans, recover relics across the woods, hunt the Night Creatures, and use the Farway Tree portal freely.
+            </p>
+            <button id="btn-continue-act2" class="primary-btn" type="button" style="width:100%;">
+              <span>Continue in Act II · Carry-On Mode</span>
+              <span class="btn-arrow" aria-hidden="true">→</span>
+            </button>
+          </div>
+        </div>
+      </div>
 
       <!-- Horror Grab / Hypnotism / Sleep / Monster Whispers / Weapon Hit Feedback -->
       <div id="horror-grab-vignette" aria-hidden="true">
@@ -368,33 +420,54 @@
       </div>
 
       <!-- Story, Rules & Survival Progression Modal -->
-      <div id="rules-modal" class="modal-hidden" role="dialog" aria-modal="true" aria-label="Story and Rules">
+      <div id="rules-modal" class="modal-hidden" role="dialog" aria-modal="true" aria-label="Story and Journal">
         <div class="modal-backdrop" id="rules-backdrop"></div>
         <div class="settings-panel rules-panel">
           <div class="modal-header">
             <div>
-              <h2>FROMVILLE · STORY &amp; SURVIVAL RULES</h2>
+              <h2>FROMVILLE · STORY, JOURNAL &amp; RULES</h2>
               <p>Once you see the tree across the road, you cannot leave.</p>
             </div>
             <button id="close-rules-btn" class="close-btn" type="button">✕</button>
           </div>
+          <div class="story-tabs" role="tablist">
+            <button class="story-tab-btn active" data-story-tab="story" type="button">Storyline</button>
+            <button class="story-tab-btn" data-story-tab="journal" type="button">Clue Journal</button>
+            <button class="story-tab-btn" data-story-tab="rules" type="button">Rules &amp; Reset</button>
+          </div>
           <div class="settings-body rules-body">
-            <div class="settings-section-title">THE STORY</div>
-            <p class="rules-p">
-              You were driving down a lonely pine highway when a massive fallen tree blocked the road.
-              Crows circled above. You turned around—and the highway looped straight into a forgotten town
-              trapped inside an inescapable valley. Every road out brings you right back here.
-            </p>
-            <div class="settings-section-title">THE 5 RULES OF FROMVILLE</div>
-            <ul class="rules-list">
-              <li><strong>1. Respect the Clock:</strong> Daylight (06:00–17:30) is your time to scavenge, explore, and talk to survivors. At <strong>Dusk (17:30)</strong>, the Night Creatures leave their caves.</li>
-              <li><strong>2. Never Stay Outside After Dark:</strong> The 12 Creatures never run—they walk calmly, smile, and will grab and devour you if they catch you in the open.</li>
-              <li><strong>3. Talismans Keep You Safe:</strong> Shelter inside a building or a car with a carved stone <strong>Talisman</strong> hanging on the door/mirror. Creatures cannot enter a protected sanctuary.</li>
-              <li><strong>4. Don't Stare at Them (&gt;15s = Hypnotism):</strong> If you stand still watching a monster for over 15 seconds, it hypnotizes you to slowly walk to the door and remove the Talisman! Nearby humans will kick/punch you to snap you out.</li>
-              <li><strong>5. Sleep Safely on Beds &amp; Hunt Back:</strong> Sleep on beds inside a Talisman-protected building to skip the night—sleep unprotected and a creature ambushes you! Scavenge up to <strong>2 weapons &amp; 50 bullets</strong> (Colony House, Boyd's Office, Barn, Clinic) to hunt monsters before they turn eaten humans into their army!</li>
-            </ul>
-            <div class="settings-section-title">SURVIVAL PROGRESSION</div>
-            <div id="rules-progress-list" class="rules-progress-list"></div>
+            <div id="story-pane-story" class="story-pane">
+              <div class="story-summary-bar">
+                <span id="story-faction-pill" class="story-faction-pill">Sanctuary: Unchosen</span>
+                <div id="story-active-summary" class="rules-p"></div>
+              </div>
+              <div class="settings-section-title">ACT I · 7-CHAPTER STORYLINE</div>
+              <div id="story-chapter-list" class="story-chapter-list"></div>
+              <div class="settings-section-title" style="margin-top:12px;">ACT II · ENDLESS CARRY-ON MILESTONES</div>
+              <div id="story-act2-list" class="rules-progress-list"></div>
+            </div>
+
+            <div id="story-pane-journal" class="story-pane hidden">
+              <div class="settings-section-title">DISCOVERED CLUES &amp; TRANSCRIPTS</div>
+              <div id="story-journal-list" class="story-journal-list"></div>
+            </div>
+
+            <div id="story-pane-rules" class="story-pane hidden">
+              <div class="settings-section-title">THE 5 RULES OF FROMVILLE</div>
+              <ul class="rules-list">
+                <li><strong>1. Respect the Clock:</strong> Daylight (06:00–17:30) is your time to scavenge, explore, and talk to survivors. At <strong>Dusk (17:30)</strong>, the Night Creatures leave their caves.</li>
+                <li><strong>2. Never Stay Outside After Dark:</strong> The 12 Creatures never run—they walk calmly, smile, and will grab and devour you if they catch you in the open.</li>
+                <li><strong>3. Talismans Keep You Safe:</strong> Shelter inside a building or a car with a carved stone <strong>Talisman</strong> hanging on the door/mirror. Creatures cannot enter a protected sanctuary.</li>
+                <li><strong>4. Don't Stare at Them (&gt;15s = Hypnotism):</strong> If you stand still watching a monster for over 15 seconds, it hypnotizes you to slowly walk to the door and remove the Talisman! Nearby humans will kick/punch you to snap you out.</li>
+                <li><strong>5. Sleep Safely on Beds &amp; Hunt Back:</strong> Sleep on beds inside a Talisman-protected building to skip the night—sleep unprotected and a creature ambushes you! Scavenge up to <strong>2 weapons &amp; 50 bullets</strong> (Colony House, Boyd's Office, Barn, Clinic) to hunt monsters before they turn eaten humans into their army!</li>
+              </ul>
+              <div class="settings-section-title">SURVIVAL PROGRESSION</div>
+              <div id="rules-progress-list" class="rules-progress-list"></div>
+              <div class="settings-row" style="margin-top:12px;">
+                <span>Restart Story Campaign (Reset to Ch. 1)</span>
+                <button id="btn-reset-story" class="tool-btn" type="button">Reset Story</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -457,30 +530,36 @@
             </div>
 
             <div class="settings-section-title">DEVELOPER SETTINGS</div>
-            <div class="settings-row">
-              <span>Auto Day / Night Clock</span>
-              <button id="set-cycle-btn" class="tool-btn active" type="button">Clock: On</button>
+            <div class="settings-row dev-master-row">
+              <span><strong>Developer Mode</strong> (All Dev Tools &amp; Overlays)</span>
+              <button id="set-devmode-btn" class="tool-btn" type="button">Off</button>
             </div>
-            <div class="settings-row">
-              <span>Show Developer Toolbar</span>
-              <button id="set-devbar-btn" class="tool-btn active" type="button">Visible</button>
+            <div id="dev-settings-drawer" class="dev-settings-drawer hidden">
+              <div class="settings-row">
+                <span>Auto Day / Night Clock</span>
+                <button id="set-cycle-btn" class="tool-btn active" type="button">Clock: On</button>
+              </div>
+              <div class="settings-row">
+                <span>Show Developer Toolbar</span>
+                <button id="set-devbar-btn" class="tool-btn" type="button">Hidden</button>
+              </div>
+              <div class="settings-row">
+                <span>Show FPS &amp; Coordinates</span>
+                <button id="set-fps-btn" class="tool-btn" type="button">Hidden</button>
+              </div>
+              <div class="settings-row">
+                <span>3D Landmark Pins</span>
+                <button id="set-pins-btn" class="tool-btn" type="button">Off</button>
+              </div>
+              <div class="settings-row">
+                <span>Graphics Preset</span>
+                <button id="set-quality-btn" class="tool-btn" type="button">HD Auto</button>
+              </div>
+              <div class="settings-section-title">ALL CHARACTERS — SURVIVORS &amp; MONSTERS (DEV)</div>
+              <div id="dev-character-list" class="dev-talisman-list"></div>
+              <div class="settings-section-title">TALISMAN LOCATIONS (DEVELOPER)</div>
+              <div id="dev-talisman-list" class="dev-talisman-list"></div>
             </div>
-            <div class="settings-row">
-              <span>Show FPS &amp; Coordinates</span>
-              <button id="set-fps-btn" class="tool-btn active" type="button">Visible</button>
-            </div>
-            <div class="settings-row">
-              <span>3D Landmark Pins</span>
-              <button id="set-pins-btn" class="tool-btn" type="button">Off</button>
-            </div>
-            <div class="settings-row">
-              <span>Graphics Preset</span>
-              <button id="set-quality-btn" class="tool-btn" type="button">HD Auto</button>
-            </div>
-            <div class="settings-section-title">ALL CHARACTERS — SURVIVORS &amp; MONSTERS (DEV)</div>
-            <div id="dev-character-list" class="dev-talisman-list"></div>
-            <div class="settings-section-title">TALISMAN LOCATIONS (DEVELOPER)</div>
-            <div id="dev-talisman-list" class="dev-talisman-list"></div>
           </div>
         </div>
       </div>

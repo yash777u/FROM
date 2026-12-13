@@ -477,12 +477,18 @@ export class WeaponManager {
 
   _syncHUD() {
     if (typeof document === 'undefined') return;
+    const hudEl = document.getElementById('weapon-hud');
     const s1 = document.getElementById('weapon-slot-1');
     const s2 = document.getElementById('weapon-slot-2');
     const ammoEl = document.getElementById('weapon-ammo-count');
     const fireBtn = document.getElementById('btn-fire-weapon');
     const touchFire = document.getElementById('touch-fire');
     const crosshair = document.getElementById('weapon-crosshair');
+
+    const hasAnyWeapon = !!(this.slots[0] || this.slots[1]);
+    if (hudEl) {
+      hudEl.classList.toggle('hidden', !hasAnyWeapon && this.ammo <= 0);
+    }
 
     if (s1) {
       s1.textContent = this.slots[0] ? `1: ${this.slots[0].shortName}` : '1: Empty';

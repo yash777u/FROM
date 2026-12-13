@@ -223,11 +223,20 @@ export class MonsterManager {
         `Join us outside… it doesn't hurt anymore…`,
       ],
     };
+    const sleepSpots = this.caveInfo?.sleepSpots || [];
+    const baseSpot =
+      sleepSpots[this.creatures.length % Math.max(1, sleepSpots.length)] || {
+        x: -112,
+        y: -5.2,
+        z: 172,
+        yaw: Math.PI,
+      };
+    const angleOff = (this.creatures.length % 6) * (Math.PI / 3);
     const spot = {
-      x: this.caveInfo?.sleepSpots?.[0]?.x ?? -112,
-      y: this.caveInfo?.sleepSpots?.[0]?.y ?? -5.2,
-      z: this.caveInfo?.sleepSpots?.[0]?.z ?? 172,
-      yaw,
+      x: baseSpot.x + Math.cos(angleOff) * 0.6,
+      y: baseSpot.y,
+      z: baseSpot.z + Math.sin(angleOff) * 0.6,
+      yaw: yaw ?? baseSpot.yaw ?? Math.PI,
     };
     const c = this._spawnCreature(spec, spot, true);
     c.x = x;
@@ -305,15 +314,17 @@ export class MonsterManager {
     c.hp = Math.max(0, c.hp - dmg);
     c.staggerTimer = 0.55;
     c.stunTimer = 10.0; // 10 seconds total: frozen 3.5s + heavily slowed 6.5s!
+    if (c.eatingNpc?.npc) {
+      c.eatingNpc.npc.beingEatenBy = null;
+      c.eatingNpc = null;
+    }
     c.rig.setMonsterForm(true);
     this._playShriek(false);
     if (c.hp <= 0) {
-      if (c.eatingNpc?.npc) {
-        c.eatingNpc.npc.beingEatenBy = null;
-        c.eatingNpc = null;
-      }
       c.dead = true;
       c.state = 'slain';
+      c.staggerTimer = 0;
+      c.stunTimer = 0;
       c.rig.root.rotation.x = -Math.PI * 0.48;
       c.rig.root.position.y = c.y + 0.14;
       this.killedCount += 1;
@@ -394,7 +405,28 @@ export class MonsterManager {
     let waiting = false;
     for (let i = 0; i < this.doorsList.length; i++) {
       const dr = this.doorsList[i];
-      if (!dr || dr.isBed || dr.isNpc || dr.isSeat || dr.isPortal || dr.isWeapon || dr.isCorpse || dr.isCurtain || !dr.worldPos) {
+      if (
+        !dr ||
+        !dr.worldPos ||
+        typeof dr.isOpen !== 'boolean' ||
+        dr.isVehicleSeat ||
+        dr.isSeat ||
+        dr.isBed ||
+        dr.isNpc ||
+        dr.isPortal ||
+        dr.isWeapon ||
+        dr.isCorpse ||
+        dr.isCurtain ||
+        dr.isLightSwitch ||
+        dr.isTalisman
+      ) {
+        continue;
+      }
+      if (
+        /seat|chair|stool|booth|table|bed|cot|bunk|light|switch|radio|drawer|cabinet|dresser|desk|chest|curtain|portal|talisman|ammo|rifle|shotgun|pistol|revolver|body|grave/i.test(
+          dr.label || ''
+        )
+      ) {
         continue;
       }
       if (Math.hypot(dr.worldPos.x - x, dr.worldPos.z - z) < 2.35) {
@@ -468,7 +500,10 @@ export class MonsterManager {
         const c = this.creatures[i];
         c.dead = false;
         c.hp = c.maxHp;
+        c.staggerTimer = 0;
+        c.stunTimer = 0;
         c.rig.root.rotation.x = 0;
+        c.rig.torso.rotation.x = 0;
         c.state = 'hunting';
         if (this.forestPortals?.length && i < 8 && !c.isTurned) {
           // Emerge from the 4 Hidden Forest Cave Portals all around town!
@@ -486,6 +521,7 @@ export class MonsterManager {
           c.z = c.patrolTarget.z;
           c.y = getTerrainHeight(c.x, c.z);
         }
+        c.rig.root.position.set(c.x, c.y, c.z);
       }
     } else if (!isDark && this._wasDark) {
       this._wasDark = false;
@@ -498,14 +534,28 @@ export class MonsterManager {
           c.eatingNpc.npc.beingEatenBy = null;
           c.eatingNpc = null;
         }
+        c.dead = false;
+        c.hp = c.maxHp;
+        c.staggerTimer = 0;
+        c.stunTimer = 0;
+        c.attackCooldown = 0;
+        c.carHitCooldown = 0;
         c.state = 'sleeping';
         c.awakeInCave = false;
         c.wakeTimer = 0;
         c.x = c.sleepSpot.x;
         c.y = c.sleepSpot.y;
         c.z = c.sleepSpot.z;
-        c.yaw = c.sleepSpot.yaw;
-        c.rig.root.rotation.x = 0;
+        c.yaw = c.sleepSpot.yaw ?? Math.PI;
+        c.rig.root.position.set(c.x, c.y, c.z);
+        c.rig.root.rotation.set(0, c.yaw, 0);
+        c.rig.torso.rotation.x = 0;
+        c.rig.head.rotation.set(0, 0, 0);
+        c.rig.leftLeg.rotation.x = 0;
+        c.rig.rightLeg.rotation.x = 0;
+        c.rig.leftArm.rotation.set(0, 0, 0);
+        c.rig.rightArm.rotation.set(0, 0, 0);
+        if (c.rig.monsterMaw) c.rig.monsterMaw.scale.y = 1;
         c.rig.setMonsterForm(false);
       }
     }
@@ -554,6 +604,29 @@ export class MonsterManager {
     for (let i = 0; i < this.creatures.length; i++) {
       const c = this.creatures[i];
       if (c.dead) continue;
+
+      // Solid player-vs-creature soft separation (works even when creature is stunned/sleeping!)
+      if (
+        playerAlive &&
+        !controller.seatedVehicle &&
+        !controller.horrorGrab &&
+        playerPos &&
+        Math.abs(playerFootY - c.y) < 1.35
+      ) {
+        const pdx = playerPos.x - c.x;
+        const pdz = playerPos.z - c.z;
+        const pd = Math.hypot(pdx, pdz);
+        if (pd < 0.72) {
+          const nx = pd > 0.001 ? pdx / pd : 1;
+          const nz = pd > 0.001 ? pdz / pd : 0;
+          const px = c.x + nx * 0.72;
+          const pz = c.z + nz * 0.72;
+          if (!controller._pointHitsCollider?.(px, pz, playerFootY, 0.24)) {
+            playerPos.x = px;
+            playerPos.z = pz;
+          }
+        }
+      }
       if (c.attackCooldown > 0) c.attackCooldown = Math.max(0, c.attackCooldown - safeDt);
       if (c.carHitCooldown > 0) c.carHitCooldown = Math.max(0, c.carHitCooldown - safeDt);
 
@@ -586,6 +659,29 @@ export class MonsterManager {
           }
           c.rig.root.position.set(c.x, c.y, c.z);
           if (c.dead) continue;
+
+      // Solid player-vs-creature soft separation (works even when creature is stunned/sleeping!)
+      if (
+        playerAlive &&
+        !controller.seatedVehicle &&
+        !controller.horrorGrab &&
+        playerPos &&
+        Math.abs(playerFootY - c.y) < 1.35
+      ) {
+        const pdx = playerPos.x - c.x;
+        const pdz = playerPos.z - c.z;
+        const pd = Math.hypot(pdx, pdz);
+        if (pd < 0.72) {
+          const nx = pd > 0.001 ? pdx / pd : 1;
+          const nz = pd > 0.001 ? pdz / pd : 0;
+          const px = c.x + nx * 0.72;
+          const pz = c.z + nz * 0.72;
+          if (!controller._pointHitsCollider?.(px, pz, playerFootY, 0.24)) {
+            playerPos.x = px;
+            playerPos.z = pz;
+          }
+        }
+      }
         }
       }
       if (c.staggerTimer > 0) {

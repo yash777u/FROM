@@ -676,7 +676,7 @@ export function buildExactBus(lm, baseY) {
     getPromptText: (ctrl) =>
       ctrl?.seatedVehicle?.currentSeat === busDriverSeat ? 'Stand Up from Bus Driver Seat' : 'Sit in Bus Driver Seat',
     toggle(ctrlArg) {
-      const ctrl = ctrlArg || window.__FROM_WORLD__?.controller;
+      const ctrl = ctrlArg;
       if (!ctrl?.enterSeat) return false;
       if (ctrl.seatedVehicle?.currentSeat === busDriverSeat) {
         ctrl.exitSeat();

@@ -114,8 +114,33 @@ function createStaticMapLayer(size, detailed = false) {
   return off;
 }
 
-function drawTownMapFromCache(ctx, cacheCanvas, size, playerPos, headingDeg, detailed = false) {
+function drawTownMapFromCache(ctx, cacheCanvas, size, playerPos, headingDeg, detailed = false, storyTarget = null) {
   ctx.drawImage(cacheCanvas, 0, 0);
+
+  if (storyTarget && Number.isFinite(storyTarget.x) && Number.isFinite(storyTarget.z)) {
+    const [tx, ty] = worldToCanvas(storyTarget.x, storyTarget.z, size);
+    const r = detailed ? 6.5 : 4.2;
+    ctx.save();
+    ctx.translate(tx, ty);
+    ctx.fillStyle = '#ffd56b';
+    ctx.strokeStyle = '#120d05';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 1.35);
+    ctx.lineTo(r * 1.15, 0);
+    ctx.lineTo(0, r * 1.35);
+    ctx.lineTo(-r * 1.15, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    if (detailed && storyTarget.label) {
+      ctx.font = '700 10px Inter, sans-serif';
+      ctx.fillStyle = '#ffe596';
+      ctx.textAlign = 'center';
+      ctx.fillText(`◆ ${storyTarget.label}`, 0, -r * 1.6);
+    }
+    ctx.restore();
+  }
 
   const [plx, ply] = worldToCanvas(playerPos.x, playerPos.z, size);
   const rad = ((headingDeg - 90) * Math.PI) / 180;
@@ -180,6 +205,7 @@ export class TownHUD {
     talismans = null,
     monsters = null,
     npcs = null,
+    story = null,
     introCutscene = null,
     onQualityChange,
   }) {
@@ -189,6 +215,7 @@ export class TownHUD {
     this.talismans = talismans;
     this.monsters = monsters;
     this.npcs = npcs;
+    this.story = story;
     this.introCutscene = introCutscene;
     this.onQualityChange = onQualityChange;
 
@@ -200,6 +227,7 @@ export class TownHUD {
     this.fpsEl = document.getElementById('fps-chip');
     this.clockChipEl = document.getElementById('clock-chip');
     this.mobileClockChipEl = document.getElementById('mobile-clock-chip');
+    this.objectiveChapterEl = document.getElementById('objective-chapter');
     this.objectiveEl = document.getElementById('objective-text');
     this.minimapCanvas = document.getElementById('minimap-canvas');
     this.minimapCtx = this.minimapCanvas.getContext('2d');
@@ -219,12 +247,15 @@ export class TownHUD {
     if (typeof document !== 'undefined') {
       document.body.classList.toggle('is-mobile', isTouch);
     }
-    this.showDevBar = !isTouch;
-    this.showFps = !isTouch;
+    this.devMode = false;
+    this.showDevBar = false;
+    this.showFps = false;
     this._lastClockMode = null;
 
-    // Default floating 3D DOM pins OFF on mobile for cleaner view & zero DOM layout cost (1-tap to enable!)
-    this.showPins = !isTouch;
+    // Clean Player Mode default: all developer overlays, toolbar & 3D pins OFF until Developer Mode is toggled ON
+    this.showPins = false;
+    this._hintTimer = 0;
+    this._hintDismissed = false;
     this.mapOpen = false;
     this.qualityIndex = 0; // 0: HD Auto, 1: Ultra, 2: Turbo FPS
     this.qualityLabels = ['HD Auto', 'Ultra', 'Turbo FPS'];
@@ -265,7 +296,9 @@ export class TownHUD {
   toggleMap(force) {
     this.mapOpen = typeof force === 'boolean' ? force : !this.mapOpen;
     this.mapModal.classList.toggle('modal-hidden', !this.mapOpen);
-    this.controller.setModalOpen(this.mapOpen || this.settingsOpen || this.rulesOpen || this.mobileMenuOpen);
+    this.controller.setModalOpen(
+      this.mapOpen || this.settingsOpen || this.rulesOpen || this.mobileMenuOpen || Boolean(this.story?.hasOpenModal?.())
+    );
     if (this.mapOpen) {
       drawTownMapFromCache(
         this.fullmapCtx,
@@ -273,7 +306,8 @@ export class TownHUD {
         this.fullmapCanvas.width,
         this.controller.pos,
         this.controller.getHeadingDegrees(),
-        true
+        true,
+        this.story?.getMapTarget?.() || null
       );
     }
   }
@@ -494,7 +528,13 @@ export class TownHUD {
     };
 
     const syncModalState = () => {
-      this.controller.setModalOpen(this.settingsOpen || this.mapOpen || this.rulesOpen || this.mobileMenuOpen);
+      this.controller.setModalOpen(
+        this.settingsOpen ||
+          this.mapOpen ||
+          this.rulesOpen ||
+          this.mobileMenuOpen ||
+          Boolean(this.story?.hasOpenModal?.())
+      );
     };
 
     const toggleMobileMenu = (force) => {
@@ -557,27 +597,110 @@ export class TownHUD {
     document.getElementById('close-settings-btn')?.addEventListener('click', () => toggleSettings(false));
     document.getElementById('settings-backdrop')?.addEventListener('click', () => toggleSettings(false));
 
-    // Story & Rules Modal (with live Survival Progression checklist + Escape key close)
+    // Story & Journal / Rules Modal (with 3 tabs, Chapter Roadmap, Discovered Clues & Reset)
     const renderRulesProgress = () => {
       const list = document.getElementById('rules-progress-list');
-      if (!list) return;
-      const clk = this.atmosphere?.getClockState?.();
-      const talCount = this.talismans?.carriedCount ?? 0;
-      const slain = this.monsters?.killedCount ?? 0;
-      const items = [
-        { label: `Survive Past Day 1 (Current: Day ${clk?.day ?? 1})`, done: (clk?.day ?? 1) >= 2 },
-        { label: `Find & Carry a Talisman (${talCount} carried)`, done: talCount > 0 },
-        { label: `Hunt Night Creatures (${slain} slain)`, done: slain > 0 },
-      ];
-      list.innerHTML = items
-        .map(
-          (it) =>
-            `<div class="rules-prog-item${it.done ? ' done' : ''}"><span>${it.label}</span><span>${
-              it.done ? '✓' : '○'
-            }</span></div>`
-        )
-        .join('');
+      if (list) {
+        const clk = this.atmosphere?.getClockState?.();
+        const talCount = this.talismans?.carriedCount ?? 0;
+        const slain = this.monsters?.killedCount ?? 0;
+        const items = [
+          { label: `Survive Past Day 1 (Current: Day ${clk?.day ?? 1})`, done: (clk?.day ?? 1) >= 2 },
+          { label: `Find & Carry a Talisman (${talCount} carried)`, done: talCount > 0 },
+          { label: `Hunt Night Creatures (${slain} slain)`, done: slain > 0 },
+        ];
+        list.innerHTML = items
+          .map(
+            (it) =>
+              `<div class="rules-prog-item${it.done ? ' done' : ''}"><span>${it.label}</span><span>${
+                it.done ? '✓' : '○'
+              }</span></div>`
+          )
+          .join('');
+      }
+
+      const data = this.story?.getJournalData?.();
+      if (!data) return;
+
+      const factionPill = document.getElementById('story-faction-pill');
+      if (factionPill) {
+        factionPill.textContent =
+          data.faction === 'colony'
+            ? 'Sanctuary: Colony House'
+            : data.faction === 'town'
+            ? 'Sanctuary: Town (Boyd)'
+            : 'Sanctuary: Unchosen';
+      }
+
+      const activeSummaryEl = document.getElementById('story-active-summary');
+      const activeCh = data.chapters.find((c) => c.active);
+      if (activeSummaryEl) {
+        activeSummaryEl.textContent = data.actIICarryOn
+          ? 'Act I Complete! Carry on surviving endless nights, fortifying shelters, and hunting Night Creatures.'
+          : activeCh?.summary || '';
+      }
+
+      const chapList = document.getElementById('story-chapter-list');
+      if (chapList) {
+        chapList.innerHTML = data.chapters
+          .map(
+            (c) =>
+              `<div class="story-chapter-item${c.done ? ' done' : c.active ? ' active' : ''}">
+                <div class="story-ch-head">
+                  <span><strong>${c.code}</strong> · ${c.title}</span>
+                  <span>${c.done ? '✓ Done' : c.active ? '▶ Active' : 'Locked'}</span>
+                </div>
+                <div class="story-ch-desc">${c.done || c.active ? c.summary : 'Complete earlier chapters to unlock.'}</div>
+              </div>`
+          )
+          .join('');
+      }
+
+      const act2List = document.getElementById('story-act2-list');
+      if (act2List) {
+        act2List.innerHTML = data.act2Contracts
+          .map(
+            (it) =>
+              `<div class="rules-prog-item${it.done ? ' done' : ''}"><span>${it.label}</span><span>${
+                it.done ? '✓' : '○'
+              }</span></div>`
+          )
+          .join('');
+      }
+
+      const journalList = document.getElementById('story-journal-list');
+      if (journalList) {
+        journalList.innerHTML = data.journal.length
+          ? data.journal
+              .map(
+                (j) =>
+                  `<div class="story-journal-card">
+                    <div class="story-j-tag">${j.tag}</div>
+                    <div class="story-j-title">${j.title}</div>
+                    <div class="story-j-text">${j.text}</div>
+                  </div>`
+              )
+              .join('')
+          : '<p class="rules-p">No clues recorded yet. Talk to Sheriff Boyd and investigate the town to fill your journal.</p>';
+      }
     };
+
+    const setStoryTab = (tabName) => {
+      document.querySelectorAll('[data-story-tab]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.storyTab === tabName);
+      });
+      document.getElementById('story-pane-story')?.classList.toggle('hidden', tabName !== 'story');
+      document.getElementById('story-pane-journal')?.classList.toggle('hidden', tabName !== 'journal');
+      document.getElementById('story-pane-rules')?.classList.toggle('hidden', tabName !== 'rules');
+    };
+    document.querySelectorAll('[data-story-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => setStoryTab(btn.dataset.storyTab));
+    });
+    document.getElementById('btn-reset-story')?.addEventListener('click', () => {
+      this.story?.resetCampaign?.();
+      renderRulesProgress();
+      setStoryTab('story');
+    });
 
     const toggleRules = (force) => {
       this.rulesOpen = typeof force === 'boolean' ? force : !this.rulesOpen;
@@ -586,10 +709,18 @@ export class TownHUD {
       if (this.rulesOpen) renderRulesProgress();
     };
     document.getElementById('btn-rules')?.addEventListener('click', () => toggleRules(true));
+    document.getElementById('objective-card')?.addEventListener('click', () => toggleRules(true));
     document.getElementById('close-rules-btn')?.addEventListener('click', () => toggleRules(false));
     document.getElementById('rules-backdrop')?.addEventListener('click', () => toggleRules(false));
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'Escape') {
+      if (e.repeat) return;
+      if (e.code === 'KeyJ' && this.controller?.active && !this.controller.isDead && !this.controller.cutsceneActive && !this.mapOpen && !this.settingsOpen && !this.mobileMenuOpen && !this.story?.hasOpenModal?.()) {
+        toggleRules();
+      } else if (e.code === 'Escape') {
+        if (this.story?.hasOpenModal?.()) {
+          this.story.closeChoiceModal?.();
+          this.story.closeEpilogueModal?.();
+        }
         if (this.mobileMenuOpen) toggleMobileMenu(false);
         if (this.rulesOpen) toggleRules(false);
         if (this.settingsOpen) toggleSettings(false);
@@ -659,8 +790,13 @@ export class TownHUD {
     };
     setPerspBtn?.addEventListener('click', () => this.controller.togglePerspective());
 
-    // Developer Toolbar visibility toggle (defaults hidden on mobile)
+    // Clean single Developer Mode master switch (one button turns ALL dev tools & overlays ON/OFF)
+    const devModeBtn = document.getElementById('set-devmode-btn');
+    const devDrawer = document.getElementById('dev-settings-drawer');
     const devBarBtn = document.getElementById('set-devbar-btn');
+    const fpsSetBtn = document.getElementById('set-fps-btn');
+    const setPinsBtn = document.getElementById('set-pins-btn');
+
     const applyDevBarVisibility = () => {
       document.querySelectorAll('.dev-group').forEach((g) => g.classList.toggle('dev-hidden', !this.showDevBar));
       if (devBarBtn) {
@@ -668,14 +804,6 @@ export class TownHUD {
         devBarBtn.classList.toggle('active', this.showDevBar);
       }
     };
-    applyDevBarVisibility();
-    devBarBtn?.addEventListener('click', () => {
-      this.showDevBar = !this.showDevBar;
-      applyDevBarVisibility();
-    });
-
-    // Developer FPS & Coords overlay toggle (defaults hidden on mobile)
-    const fpsSetBtn = document.getElementById('set-fps-btn');
     const applyFpsVisibility = () => {
       if (this.fpsEl) this.fpsEl.style.display = this.showFps ? '' : 'none';
       if (this.zoneCoordsEl) this.zoneCoordsEl.style.display = this.showFps ? '' : 'none';
@@ -684,21 +812,52 @@ export class TownHUD {
         fpsSetBtn.classList.toggle('active', this.showFps);
       }
     };
-    applyFpsVisibility();
-    fpsSetBtn?.addEventListener('click', () => {
-      this.showFps = !this.showFps;
-      applyFpsVisibility();
-    });
-
-    // Sync Pins & Quality inside Settings modal
-    const setPinsBtn = document.getElementById('set-pins-btn');
     const syncPins = () => {
+      if (this.pinsLayer) this.pinsLayer.style.display = this.showPins ? 'block' : 'none';
+      if (pinsBtn) pinsBtn.classList.toggle('active', this.showPins);
       if (setPinsBtn) {
         setPinsBtn.textContent = this.showPins ? 'On' : 'Off';
         setPinsBtn.classList.toggle('active', this.showPins);
       }
     };
-    syncPins();
+
+    this.setDeveloperMode = (on) => {
+      this.devMode = Boolean(on);
+      this.showDevBar = this.devMode;
+      this.showFps = this.devMode;
+      this.showPins = this.devMode;
+      if (typeof document !== 'undefined') {
+        document.body.classList.toggle('dev-mode-on', this.devMode);
+      }
+      devDrawer?.classList.toggle('hidden', !this.devMode);
+      if (devModeBtn) {
+        devModeBtn.textContent = this.devMode ? 'On' : 'Off';
+        devModeBtn.classList.toggle('active', this.devMode);
+      }
+      applyDevBarVisibility();
+      applyFpsVisibility();
+      syncPins();
+
+      if (!this.devMode && this.controller?.mode && this.controller.mode !== 'walk') {
+        this.controller.setMode('walk');
+      }
+      if (this.devMode && this.settingsOpen) {
+        renderDevTalismans();
+        renderDevCharacters();
+      }
+    };
+
+    devModeBtn?.addEventListener('click', () => this.setDeveloperMode(!this.devMode));
+    this.setDeveloperMode(this.devMode);
+
+    devBarBtn?.addEventListener('click', () => {
+      this.showDevBar = !this.showDevBar;
+      applyDevBarVisibility();
+    });
+    fpsSetBtn?.addEventListener('click', () => {
+      this.showFps = !this.showFps;
+      applyFpsVisibility();
+    });
     setPinsBtn?.addEventListener('click', () => {
       pinsBtn?.click();
       syncPins();
@@ -708,6 +867,15 @@ export class TownHUD {
       qualBtn?.click();
       if (setQualBtn && qualBtn) setQualBtn.textContent = qualBtn.textContent;
     });
+
+    // Auto-dismiss #desktop-hint after first input so screen stays uncluttered
+    const dismissHint = () => {
+      if (this._hintDismissed) return;
+      this._hintDismissed = true;
+      document.getElementById('desktop-hint')?.classList.add('hint-faded');
+    };
+    window.addEventListener('pointerdown', dismissHint, { once: true });
+    window.addEventListener('keydown', dismissHint, { once: true });
 
     // Minimap & Modal triggers
     document.getElementById('minimap-btn').addEventListener('click', () => this.toggleMap(true));
@@ -761,6 +929,14 @@ export class TownHUD {
   }
 
   update(dt, camera) {
+    if (!this._hintDismissed) {
+      this._hintTimer += dt;
+      if (this._hintTimer >= 6.0) {
+        this._hintDismissed = true;
+        document.getElementById('desktop-hint')?.classList.add('hint-faded');
+      }
+    }
+
     // FPS counter
     this.fpsFrames++;
     this.fpsAccum += dt;
@@ -825,17 +1001,23 @@ export class TownHUD {
         }
       }
       if (this.objectiveEl) {
+        const storyState = this.story?.getHUDState?.();
+        if (this.objectiveChapterEl && storyState?.chapterLabel) {
+          this.objectiveChapterEl.textContent = storyState.chapterLabel;
+        }
         const carrying = this.talismans?.carriedCount ?? 0;
         const indoors = this.controller._isIndoors?.(pos.x, pos.z);
         const inProtectedCar = !!this.controller.seatedVehicle?.vehicleGroup?.userData?.hasCarTalisman;
-        if (clk?.isNight) {
+        if (clk?.isNight && !inProtectedCar && !indoors) {
+          this.objectiveEl.textContent = `DANGER: Night Creatures are hunting! Get indoors or into a Talisman car!`;
+        } else if (clk?.isDusk && !inProtectedCar && !indoors) {
+          this.objectiveEl.textContent = `Dusk (${clk.timeStr}): Creatures awaken at 19:30 — head to shelter now!`;
+        } else if (storyState?.objectiveText) {
+          this.objectiveEl.textContent = storyState.objectiveText;
+        } else if (clk?.isNight) {
           this.objectiveEl.textContent = inProtectedCar
             ? `Night ${clk.day}: Talisman protects your car — stay inside until 06:00 dawn.`
-            : indoors
-            ? `Night ${clk.day}: Hold inside shelter until 06:00 dawn.`
-            : `DANGER: Night Creatures are hunting! Get indoors or into a Talisman car!`;
-        } else if (clk?.isDusk) {
-          this.objectiveEl.textContent = `Dusk (${clk.timeStr}): Creatures awaken at 19:30 — head to shelter now!`;
+            : `Night ${clk.day}: Hold inside shelter until 06:00 dawn.`;
         } else if (carrying === 0) {
           this.objectiveEl.textContent = `Day ${clk?.day ?? 1}: Talk to Sheriff Boyd or townspeople, and find a Talisman before dusk.`;
         } else {
@@ -853,6 +1035,8 @@ export class TownHUD {
         '0'
       )}° · · · ${next}`;
 
+      const storyTarget = this.story?.getMapTarget?.() || null;
+
       // Fast cached minimap blit
       drawTownMapFromCache(
         this.minimapCtx,
@@ -860,7 +1044,8 @@ export class TownHUD {
         this.minimapCanvas.width,
         pos,
         deg,
-        false
+        false,
+        storyTarget
       );
       if (this.mapOpen) {
         drawTownMapFromCache(
@@ -869,7 +1054,8 @@ export class TownHUD {
           this.fullmapCanvas.width,
           pos,
           deg,
-          true
+          true,
+          storyTarget
         );
       }
     }

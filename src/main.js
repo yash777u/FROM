@@ -15,6 +15,7 @@ import { TownNPCManager } from './world/npcs.js';
 import { ArrivalCutscene } from './world/introCutscene.js';
 import { BedManager } from './world/beds.js';
 import { WeaponManager } from './world/weapons.js';
+import { StoryManager } from './world/storyManager.js';
 import { TheBoxManager } from './world/theBox.js';
 import { buildUndergroundNetwork } from './world/undergroundTunnels.js';
 import { PlayerController } from './controls/playerController.js';
@@ -114,7 +115,7 @@ async function initWorld() {
   await nextFrame();
   const landmarks = buildTownLandmarks(textures);
   if (landmarks.readyPromises?.length) {
-    setProgress(82, 'Loading high-detail Diner asset…');
+    setProgress(82, 'Loading high-detail Blender assets…');
     await Promise.allSettled(landmarks.readyPromises);
   }
   scene.add(landmarks.group);
@@ -193,6 +194,20 @@ async function initWorld() {
   const npcs = new TownNPCManager(scene, landmarks.doors, landmarks.colliders, landmarks.floorZones);
   const beds = new BedManager(landmarks.doors, atmosphere, talismans, monsters);
   const weapons = new WeaponManager(scene, landmarks.doors, controller, monsters, npcs, corpses);
+  const story = new StoryManager({
+    scene,
+    doorsList: landmarks.doors,
+    floorZones: landmarks.floorZones,
+    controller,
+    atmosphere,
+    talismans,
+    weapons,
+    monsters,
+    npcs,
+    corpses,
+    soundscape,
+  });
+  npcs.setStoryManager(story);
 
   // Hypnotism Door/Talisman Target Finder & Door Breach Callback
   controller.findNearestDoorOrTalisman = () => {
@@ -200,7 +215,22 @@ async function initWorld() {
     let bestD = 26;
     for (let i = 0; i < landmarks.doors.length; i++) {
       const d = landmarks.doors[i];
-      if (!d || d.isBed || d.isNpc || d.isSeat || d.isCorpse || d.isWeapon || !d.worldPos) continue;
+      if (
+        !d ||
+        d.isBed ||
+        d.isNpc ||
+        d.isVehicleSeat ||
+        d.isSeat ||
+        d.isPortal ||
+        d.isCurtain ||
+        d.isLightSwitch ||
+        d.isTalisman ||
+        d.isCorpse ||
+        d.isWeapon ||
+        d.isStory ||
+        !d.worldPos ||
+        /seat|chair|stool|booth|light|switch|radio|drawer|cabinet|dresser|desk|chest|curtain/i.test(d.label || '')
+      ) continue;
       const dist = Math.hypot(d.worldPos.x - controller.pos.x, d.worldPos.z - controller.pos.z);
       if (dist < bestD) {
         bestD = dist;
@@ -214,7 +244,22 @@ async function initWorld() {
     // Open nearest door so the waiting creature can surge in!
     for (let i = 0; i < landmarks.doors.length; i++) {
       const d = landmarks.doors[i];
-      if (!d || d.isBed || d.isNpc || d.isSeat || d.isCorpse || d.isWeapon || !d.worldPos) continue;
+      if (
+        !d ||
+        d.isBed ||
+        d.isNpc ||
+        d.isVehicleSeat ||
+        d.isSeat ||
+        d.isPortal ||
+        d.isCurtain ||
+        d.isLightSwitch ||
+        d.isTalisman ||
+        d.isCorpse ||
+        d.isWeapon ||
+        d.isStory ||
+        !d.worldPos ||
+        /seat|chair|stool|booth|light|switch|radio|drawer|cabinet|dresser|desk|chest|curtain/i.test(d.label || '')
+      ) continue;
       if (!d.isOpen && Math.hypot(d.worldPos.x - controller.pos.x, d.worldPos.z - controller.pos.z) < 6) {
         d.toggle?.();
         break;
@@ -230,7 +275,9 @@ async function initWorld() {
 
   let hud = null;
   const introCutscene = new ArrivalCutscene(scene, camera, controller, () => {
+    controller.setActive(true);
     hud?.show();
+    story.onGameStart();
   });
 
   const deathScreen = document.getElementById('death-screen');
@@ -277,6 +324,7 @@ async function initWorld() {
     talismans,
     monsters,
     npcs,
+    story,
     introCutscene,
     onQualityChange: (mode) => {
       const effective = mode === 'auto' ? (isMobile ? 'low' : 'high') : mode;
@@ -309,26 +357,16 @@ async function initWorld() {
     theBox,
     underground,
     introCutscene,
+    story,
   };
 
   const startTown = () => {
     loadingScreen.classList.add('fade-out');
     setTimeout(() => loadingScreen.classList.add('hidden'), 650);
-    controller.setActive(true);
     if (soundscape.musicEnabled) soundscape.toggleMusic(true);
 
-    let seenIntro = false;
-    try {
-      seenIntro = localStorage.getItem('from_intro_seen') === '1';
-    } catch {
-      seenIntro = false;
-    }
-
-    if (!seenIntro) {
-      introCutscene.start();
-    } else {
-      hud.show();
-    }
+    // Play the skippable Fallen Tree arrival intro on every fresh launch; hands control over on finish/skip
+    introCutscene.start();
   };
 
   enterBtn.addEventListener('click', startTown);
@@ -400,12 +438,12 @@ async function initWorld() {
     }
 
     // Gentle pre-entry showcase pan across town before user clicks "Enter The Town"
-    if (!controller.active) {
+    if (introCutscene.active) {
+      introCutscene.update(dt);
+    } else if (!controller.active) {
       const a = elapsed * 0.08;
       camera.position.set(Math.sin(a) * 195, 76, 120 + Math.cos(a) * 65);
       camera.lookAt(-12, 6, -15);
-    } else if (introCutscene.active) {
-      introCutscene.update(dt);
     } else {
       controller.update(dt);
       interactions.update(controller.pos, controller.mode, controller.modalOpen);
@@ -417,6 +455,7 @@ async function initWorld() {
     vehicles.update(dt);
     corpses.update(dt);
     weapons.update(dt, elapsed);
+    story.update(dt, elapsed);
     theBox.update(dt, controller, monsters);
     npcs.update(dt, atmosphere.getTimeMode(), controller, {
       corpses,

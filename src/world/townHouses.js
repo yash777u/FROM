@@ -617,7 +617,7 @@ export function buildTownHouse(lm, baseY, _textures) {
                 return ctrl?.seatedVehicle?.currentSeat === cSeat ? 'Stand Up from Chair' : 'Sit on Dining Chair';
             },
             toggle(ctrlArg) {
-                const ctrl = ctrlArg || window.__FROM_WORLD__?.controller;
+                const ctrl = ctrlArg;
                 if (!ctrl?.enterSeat) return false;
                 if (ctrl.seatedVehicle?.currentSeat === cSeat) {
                     ctrl.exitSeat();

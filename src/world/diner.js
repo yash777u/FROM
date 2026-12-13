@@ -343,7 +343,7 @@ export function buildExactDiner(lm, baseY, _textures) {
       return ctrl?.seatedVehicle?.seats === boothSeats ? 'Stand Up from Booth' : 'Sit in Diner Booth';
     },
     toggle(ctrlArg) {
-      const ctrl = ctrlArg || window.__FROM_WORLD__?.controller;
+      const ctrl = ctrlArg;
       if (!ctrl?.enterSeat) return false;
       if (ctrl.seatedVehicle?.seats === boothSeats) {
         ctrl.exitSeat();

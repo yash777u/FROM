@@ -531,7 +531,7 @@ export function buildExactGasStationBar(lm, baseY) {
         return ctrl?.seatedVehicle?.currentSeat === stoolSeat ? 'Stand Up from Bar Stool' : "Sit at Tom's Bar";
       },
       toggle(ctrlArg) {
-        const ctrl = ctrlArg || window.__FROM_WORLD__?.controller;
+        const ctrl = ctrlArg;
         if (!ctrl?.enterSeat) return false;
         if (ctrl.seatedVehicle?.currentSeat === stoolSeat) {
           ctrl.exitSeat();
@@ -596,7 +596,7 @@ export function buildExactGasStationBar(lm, baseY) {
         return ctrl?.seatedVehicle?.seats === pubSeats ? 'Stand Up from Chair' : 'Sit at Window Table';
       },
       toggle(ctrlArg) {
-        const ctrl = ctrlArg || window.__FROM_WORLD__?.controller;
+        const ctrl = ctrlArg;
         if (!ctrl?.enterSeat) return false;
         if (ctrl.seatedVehicle?.seats === pubSeats) {
           ctrl.exitSeat();

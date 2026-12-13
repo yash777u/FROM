@@ -30,12 +30,12 @@ export class ArrivalCutscene {
   }
 
   _buildCutsceneActors() {
-    // 0. Crisp Asphalt Forest Highway with Double Yellow Center Lines (z = -308 .. -212)
+    // 0. Crisp Asphalt Forest Highway with Double Yellow Center Lines (z = -312 .. -234)
     const roadMat = new THREE.MeshStandardMaterial({ color: 0x2a2e30, roughness: 0.88 });
     const yellowMat = new THREE.MeshStandardMaterial({ color: 0xdca834, roughness: 0.65 });
     const whiteMat = new THREE.MeshStandardMaterial({ color: 0xd8dce0, roughness: 0.7 });
     const segLen = 6;
-    for (let z = -308; z <= -214; z += segLen) {
+    for (let z = -312; z <= -234; z += segLen) {
       const y0 = getTerrainHeight(-108, z);
       const y1 = getTerrainHeight(-108, z + segLen);
       const midY = (y0 + y1) * 0.5 + 0.14;
@@ -67,7 +67,7 @@ export class ArrivalCutscene {
     const coneGeo = new THREE.ConeGeometry(2.6, 8.5, 7);
 
     const corridorGroup = new THREE.Group();
-    for (let z = -302; z <= -226; z += 6.2) {
+    for (let z = -308; z <= -246; z += 6.2) {
       for (const side of [-1, 1]) {
         for (let row = 0; row < 2; row++) {
           const tx = -108 + side * (7.2 + row * 4.6 + ((Math.abs(z * 13 + row * 7) % 10) * 0.14));
@@ -91,15 +91,15 @@ export class ArrivalCutscene {
     }
     this.group.add(corridorGroup);
 
-    // 2. Massive Fallen Tree right across the road at (-108, -222) so it's unmistakable in close-up
-    const treeY = getTerrainHeight(-108, -222);
+    // 2. Massive Fallen Tree aligned with world fallen_tree landmark at (-108, -242)
+    const treeY = getTerrainHeight(-108, -242);
     const fallenLog = new THREE.Mesh(
       new THREE.CylinderGeometry(0.68, 0.92, 16.5, 10),
       new THREE.MeshStandardMaterial({ color: 0x433022, roughness: 0.96 })
     );
     fallenLog.rotation.z = Math.PI / 2;
     fallenLog.rotation.y = 0.12;
-    fallenLog.position.set(-108, treeY + 0.72, -222);
+    fallenLog.position.set(-108, treeY + 0.72, -242);
     this.group.add(fallenLog);
 
     // Broken branches sticking off the fallen trunk
@@ -108,7 +108,7 @@ export class ArrivalCutscene {
         new THREE.CylinderGeometry(0.12, 0.22, 3.4, 6),
         trunkMat
       );
-      br.position.set(-108 + bx, treeY + 1.45, -221.8);
+      br.position.set(-108 + bx, treeY + 1.45, -241.8);
       br.rotation.set(0.45, 0.2, bx > 0 ? -0.55 : 0.55);
       this.group.add(br);
     }
@@ -204,9 +204,38 @@ export class ArrivalCutscene {
 
   _bindSkipButton() {
     if (typeof document === 'undefined') return;
+    const isTouch =
+      (typeof window !== 'undefined' && 'ontouchstart' in window) ||
+      (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) ||
+      (typeof window !== 'undefined' && window.innerWidth <= 820);
     const btn = document.getElementById('btn-skip-intro');
     if (btn) {
-      btn.addEventListener('click', () => this.finish());
+      btn.textContent = isTouch ? 'Skip Intro ›' : 'Skip Intro [Space] ›';
+      let lastTouch = 0;
+      btn.addEventListener(
+        'touchstart',
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          lastTouch = performance.now();
+          this.finish();
+        },
+        { passive: false }
+      );
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (performance.now() - lastTouch < 600) return;
+        this.finish();
+      });
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('keydown', (e) => {
+        if (!this.active) return;
+        if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') {
+          e.preventDefault();
+          this.finish();
+        }
+      });
     }
   }
 
@@ -222,6 +251,7 @@ export class ArrivalCutscene {
       this.controller.cutsceneActive = true;
     }
     if (typeof document !== 'undefined') {
+      document.body?.classList?.add('cutscene-active');
       const ov = document.getElementById('intro-overlay');
       const kicker = document.getElementById('intro-kicker');
       const title = document.getElementById('intro-title');
@@ -243,8 +273,10 @@ export class ArrivalCutscene {
     }
     if (this.controller) {
       this.controller.cutsceneActive = false;
+      this.controller._syncCamera?.(0.016);
     }
     if (typeof document !== 'undefined') {
+      document.body?.classList?.remove('cutscene-active');
       document.getElementById('intro-overlay')?.classList.add('hidden');
       document.getElementById('intro-title')?.classList.remove('visible');
     }
@@ -263,12 +295,12 @@ export class ArrivalCutscene {
     const safeDt = Math.min(0.05, dt);
     this.elapsed += safeDt;
 
-    // Animate circling black crows overhead
+    // Animate circling black crows overhead at (-108, -242)
     for (let i = 0; i < this.crows.length; i++) {
       const cr = this.crows[i];
       cr.angle += safeDt * cr.speed;
       const cx = -108 + Math.cos(cr.angle) * cr.radius;
-      const cz = -222 + Math.sin(cr.angle) * cr.radius;
+      const cz = -242 + Math.sin(cr.angle) * cr.radius;
       cr.group.position.set(cx, cr.height + Math.sin(this.elapsed * 2 + cr.phase) * 0.7, cz);
       cr.group.rotation.y = -cr.angle;
       const flap = Math.sin(this.elapsed * 13 + cr.phase) * 0.55;
@@ -286,7 +318,7 @@ export class ArrivalCutscene {
     if (t < 4.2) {
       // ACT 1: Driving straight down the dense forest highway toward the Fallen Tree
       const u = t / 4.2;
-      const carZ = -292 + u * 56; // -292 -> -236
+      const carZ = -300 + u * 46; // -300 -> -254
       const carY = getTerrainHeight(-108, carZ) + 0.22;
       this.car.position.set(-108, carY, carZ);
       this.car.rotation.y = 0; // +Z toward tree
@@ -298,10 +330,10 @@ export class ArrivalCutscene {
       if (kickerEl) kickerEl.textContent = 'ROUTE 45 · PINE FOREST HIGHWAY';
       if (subEl) subEl.textContent = 'A quiet highway deep in the endless woods…';
     } else if (t < 7.2) {
-      // ACT 2: Car brakes before the Fallen Tree; camera tilts up toward the Fallen Tree & Crows
+      // ACT 2: Car brakes cleanly before the Fallen Tree (stops at -247.5, 5.5m before -242)
       const u = Math.min(1, (t - 4.2) / 1.4);
       const easeOut = 1 - (1 - u) * (1 - u);
-      const carZ = -236 + easeOut * 7.8; // stops at -228.2 right before tree at -222
+      const carZ = -254 + easeOut * 6.5; // stops at -247.5 right before tree at -242
       const carY = getTerrainHeight(-108, carZ) + 0.22;
       this.car.position.set(-108, carY, carZ);
       this.car.rotation.y = 0;
@@ -310,7 +342,7 @@ export class ArrivalCutscene {
 
       const lookLift = Math.min(1, Math.max(0, (t - 5.1) / 1.9));
       this.camera.position.set(-104.2, carY + 2.8 + lookLift * 1.8, carZ - 5.8);
-      this.camera.lookAt(-108, carY + 1.2 + lookLift * 8.5, -222);
+      this.camera.lookAt(-108, carY + 1.2 + lookLift * 8.5, -242);
       if (kickerEl) kickerEl.textContent = 'THE FALLEN TREE';
       if (subEl) subEl.textContent = 'A massive fallen tree blocks the road. Crows circle overhead…';
     } else if (t < 10.4) {
@@ -319,7 +351,7 @@ export class ArrivalCutscene {
       const turnPhase = Math.min(1, u * 1.8);
       const yaw = turnPhase * Math.PI; // 0 -> PI (facing -Z away from tree)
       const moveBack = Math.max(0, (u - 0.35) / 0.65);
-      const carZ = -228.2 - moveBack * 32;
+      const carZ = -247.5 - moveBack * 30.5; // -247.5 -> -278
       const carX = -108 + Math.sin(turnPhase * Math.PI) * 2.0;
       const carY = getTerrainHeight(carX, carZ) + 0.22;
       this.car.position.set(carX, carY, carZ);

@@ -1278,7 +1278,14 @@ body,
   border: 1px solid rgba(212, 178, 89, 0.34);
   backdrop-filter: blur(8px);
   max-width: 245px;
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+.objective-card:hover {
+  border-color: rgba(242, 207, 114, 0.65);
+  background: rgba(18, 24, 21, 0.88);
 }
 
 .obj-label {
@@ -1444,17 +1451,38 @@ body,
   position: fixed;
   right: 20px;
   bottom: 12vh;
-  z-index: 3;
+  z-index: 6;
   pointer-events: auto;
-  padding: 8px 16px;
+  padding: 9px 18px;
   border-radius: 99px;
-  background: rgba(12, 16, 15, 0.8);
-  border: 1px solid rgba(212, 178, 89, 0.55);
-  color: #ece3cc;
+  background: rgba(12, 16, 15, 0.88);
+  border: 1px solid rgba(212, 178, 89, 0.72);
+  color: #f4ebd4;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+.btn-skip-intro:hover {
+  background: rgba(34, 42, 36, 0.96);
+  transform: scale(1.03);
+}
+
+body.cutscene-active #hud-top,
+body.cutscene-active #hud-toolbar,
+body.cutscene-active #touch-controls,
+body.cutscene-active #desktop-hint,
+body.cutscene-active #prompt-stack,
+body.cutscene-active #story-banner {
+  display: none !important;
+}
+
+#desktop-hint.hint-faded {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s ease;
 }
 
 .rules-p {
@@ -1635,7 +1663,9 @@ body,
 #map-modal.modal-hidden,
 #settings-modal.modal-hidden,
 #rules-modal.modal-hidden,
-#mobile-menu-drawer.modal-hidden {
+#mobile-menu-drawer.modal-hidden,
+#story-choice-modal.modal-hidden,
+#story-epilogue-modal.modal-hidden {
   opacity: 0;
   pointer-events: none;
   visibility: hidden;
@@ -1643,7 +1673,9 @@ body,
 
 #settings-modal,
 #rules-modal,
-#mobile-menu-drawer {
+#mobile-menu-drawer,
+#story-choice-modal,
+#story-epilogue-modal {
   position: fixed;
   inset: 0;
   z-index: 52;
@@ -1702,6 +1734,22 @@ body,
 }
 
 .dev-group.dev-hidden {
+  display: none !important;
+}
+
+.dev-master-row {
+  border-color: rgba(212, 178, 89, 0.38);
+  background: rgba(212, 178, 89, 0.08);
+}
+
+.dev-settings-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dev-settings-drawer.hidden,
+.weapon-hud-card.hidden {
   display: none !important;
 }
 
@@ -2459,4 +2507,194 @@ body.is-mobile .veh-ctrl-btn {
 }
 .weapon-crosshair.hidden {
   display: none !important;
+}
+
+/* Storyline Banner, Tabs, Journal, Choosing Ceremony & Epilogue Modals */
+.story-banner {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 33;
+  max-width: min(460px, calc(100vw - 32px));
+  padding: 10px 18px;
+  border-radius: 12px;
+  background: rgba(11, 16, 15, 0.9);
+  border: 1px solid rgba(212, 178, 89, 0.55);
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.72);
+  text-align: center;
+  pointer-events: none;
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+.story-banner.hidden {
+  display: none !important;
+}
+.story-banner-kicker {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: #e6b85c;
+  margin-bottom: 2px;
+}
+.story-banner-title {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #f6efe0;
+}
+.story-banner-sub {
+  font-size: 11.5px;
+  color: #c8d0cc;
+  margin-top: 3px;
+  line-height: 1.35;
+}
+body.is-mobile .story-banner {
+  top: calc(44px + var(--safe-top));
+  padding: 7px 12px;
+}
+
+.story-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 10px 18px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.story-tab-btn {
+  padding: 7px 12px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  background: rgba(255, 255, 255, 0.04);
+  color: #a9b4b0;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.story-tab-btn.active {
+  background: rgba(212, 178, 89, 0.16);
+  border-color: rgba(212, 178, 89, 0.42);
+  color: #f4d67c;
+}
+.story-pane.hidden {
+  display: none !important;
+}
+.story-summary-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.story-faction-pill {
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 99px;
+  background: rgba(212, 178, 89, 0.18);
+  border: 1px solid rgba(212, 178, 89, 0.45);
+  color: #f4d67c;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+.story-chapter-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.story-chapter-item {
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11.5px;
+  color: #aeb8b4;
+}
+.story-chapter-item.active {
+  background: rgba(212, 178, 89, 0.12);
+  border-color: rgba(212, 178, 89, 0.52);
+  color: #f4efe3;
+}
+.story-chapter-item.done {
+  background: rgba(78, 201, 120, 0.08);
+  border-color: rgba(78, 201, 120, 0.35);
+  color: #cde8d5;
+}
+.story-ch-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+.story-ch-desc {
+  font-size: 11px;
+  opacity: 0.85;
+  line-height: 1.38;
+}
+.story-journal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.story-journal-card {
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(212, 178, 89, 0.26);
+}
+.story-j-tag {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #e6b85c;
+  margin-bottom: 2px;
+}
+.story-j-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f4efe3;
+  margin-bottom: 3px;
+}
+.story-j-text {
+  font-size: 11.5px;
+  color: #c5ceca;
+  line-height: 1.4;
+}
+.story-ceremony-panel {
+  width: min(500px, 100%);
+}
+.story-choice-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+@media (max-width: 560px) {
+  .story-choice-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.story-choice-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(212, 178, 89, 0.42);
+  background: rgba(212, 178, 89, 0.09);
+  color: #f2ece0;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.story-choice-card:hover {
+  transform: translateY(-1px);
+  border-color: #f4d67c;
+  background: rgba(212, 178, 89, 0.18);
+}
+.choice-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #f4d67c;
+  margin-bottom: 5px;
+}
+.choice-desc {
+  font-size: 11.5px;
+  color: #cbd4d0;
+  line-height: 1.4;
 }

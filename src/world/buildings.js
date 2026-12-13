@@ -190,13 +190,14 @@ export function buildTownLandmarks(textures) {
     const roofMat = makeRoofMat(lm.roofColor);
 
     if (lm.kind === 'colony_house') {
-      // Exact Enterable Second Empire Colony House (4 Walkable Levels + Interactive Curtains)
+      // Exact Enterable Second Empire Colony House (5 Walkable Levels, Blender GLB + Interactive Curtains)
       const ch = buildColonyHouse(lm, baseY, textures);
       group.add(ch.root);
       colliders.push(...ch.colliders);
       doors.push(...ch.doors);
       floorZones.push(...ch.floorZones);
       warmLightAnchors.push(ch.warmLightAnchor);
+      if (ch.loadPromise) readyPromises.push(ch.loadPromise);
       updatables.push((dt, timeMode, camPos) => ch.update(dt, timeMode, camPos));
       continue;
     } else if (lm.kind === 'diner') {
@@ -231,13 +232,14 @@ export function buildTownLandmarks(textures) {
       updatables.push((dt, timeMode, camPos) => church.update(dt, timeMode, camPos));
       continue;
     } else if (lm.kind === 'post_office') {
-      // Boyd's Enterable Brick & Slate-Teal Post Office / Sheriff's Office + Animated Tattered US Flag
+      // AAA Blender Brick & Slate-Teal Post Office / Sheriff's Office + Animated Tattered US Flag
       const po = buildExactPostOffice(lm, baseY, textures);
       group.add(po.root);
       colliders.push(...po.colliders);
       doors.push(...po.doors);
       floorZones.push(...po.floorZones);
       warmLightAnchors.push(po.warmLightAnchor);
+      if (po.loadPromise) readyPromises.push(po.loadPromise);
       updatables.push((dt, timeMode, camPos) => po.update(dt, timeMode, camPos));
       continue;
     } else if (lm.kind === 'house') {

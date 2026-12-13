@@ -1424,7 +1424,7 @@ export function registerEnterableVehicle(
                 return `Sit in ${seat.label}`;
             },
             toggle(controllerArg) {
-                const ctrl = controllerArg || window.__FROM_WORLD__?.controller;
+                const ctrl = controllerArg;
                 if (!ctrl || !ctrl.enterSeat) return false;
                 lastController = ctrl;
                 if (isDrivable && driveState.destroyed) return false;
