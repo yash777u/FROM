@@ -67,13 +67,13 @@ def render_clinic_previews(
 
     os.makedirs(preview_dir, exist_ok=True)
     if which in ("exterior", "all"):
-        rv("clinic_preview_01_front_hero.png", (-10.5, 5.2, 27.5), (1.0, 2.5, 1.5), lens=26.0)
+        rv("clinic_preview_01_front_hero.png", (-4.8, 5.4, 30.2), (1.5, 2.2, 1.5), lens=24.0)
         rv("clinic_preview_02_west_playground.png", (-28.5, 5.6, 13.5), (-11.0, 2.4, 0.5), lens=28.0)
-        rv("clinic_preview_03_closeup_ambulance_entry.png", (7.5, 2.5, 22.5), (5.0, 1.85, 8.8), lens=32.0)
+        rv("clinic_preview_03_closeup_ambulance_entry.png", (7.6, 2.5, 20.6), (11.8, 1.45, 11.0), lens=26.0)
     if which in ("interior", "all"):
         rv("clinic_preview_04_interior_auditorium.png", (3.8, FLOOR_Y + 2.15, -5.8), (-9.5, FLOOR_Y + 1.45, 0.2), lens=22.0)
-        rv("clinic_preview_05_interior_exam_room.png", (5.8, FLOOR_Y + 1.85, 3.3), (11.8, FLOOR_Y + 1.05, -0.4), lens=23.0)
-        rv("clinic_preview_06_interior_basement.png", (-4.4, BASEMENT_Y + 2.05, 6.2), (5.5, BASEMENT_Y + 1.05, -3.5), lens=22.0)
+        rv("clinic_preview_05_interior_exam_room.png", (5.8, FLOOR_Y + 1.85, 3.3), (11.5, FLOOR_Y + 1.08, -0.3), lens=22.0)
+        rv("clinic_preview_06_interior_basement.png", (-0.2, BASEMENT_Y + 2.10, 5.2), (4.4, BASEMENT_Y + 1.15, -3.5), lens=21.0)
 
 
 def build_from_clinic(
@@ -163,6 +163,9 @@ def build_from_clinic(
 
     img_hallow = fl.make_img("tex_clinic_halloween", fl.tex_halloween_backdrop(rng, 512))
     mats.add("Mat_ClinicBackdrop", img=img_hallow, roughness=0.92, double=True)
+
+    img_eye = fl.make_img("tex_clinic_eyechart", fl.tex_eye_chart(rng, 256))
+    mats.add("Mat_ClinicEyeChart", img=img_eye, roughness=0.78)
 
     # Solid & metallic PBR materials (sRGB -> Linear)
     mats.add("Mat_ClinicFascia", color=srgb(0.68, 0.67, 0.62), roughness=0.78)
@@ -353,14 +356,14 @@ def build_from_clinic(
 
     mid_y = FLOOR_Y + WALL_H * 0.5
 
-    # Front-Left Wing (x: -14.0 .. -4.4): 4 Tall Multi-Pane School Windows
+    # Front-Left Wing (x: -14.0 .. -4.4): 4 Tall Multi-Pane School Windows (watertight piers)
     mb_ext.box(9.6, 1.05, 0.28, -9.2, FLOOR_Y + 0.52, HD, "Mat_ClinicSiding", uv=0.22)
     mb_int.box(9.6, 1.05, 0.08, -9.2, FLOOR_Y + 0.52, HD - 0.18, "Mat_ClinicCMU", uv=0.28)
     mb_ext.box(9.6, 0.72, 0.28, -9.2, CEIL_Y - 0.36, HD, "Mat_ClinicSiding", uv=0.22)
     mb_int.box(9.6, 0.72, 0.08, -9.2, CEIL_Y - 0.36, HD - 0.18, "Mat_ClinicCMU", uv=0.28)
-    for px in (-13.6, -11.4, -9.2, -7.0, -4.8):
-        mb_ext.box(0.60, WALL_H, 0.30, px, mid_y, HD, "Mat_ClinicSiding", uv=0.22)
-        mb_int.box(0.60, WALL_H, 0.08, px, mid_y, HD - 0.18, "Mat_ClinicCMU", uv=0.28)
+    for px, pw in [(-13.65, 0.72), (-11.40, 0.62), (-9.20, 0.62), (-7.00, 0.62), (-4.75, 0.72)]:
+        mb_ext.box(pw, WALL_H, 0.30, px, mid_y, HD, "Mat_ClinicSiding", uv=0.22)
+        mb_int.box(pw, WALL_H, 0.08, px, mid_y, HD - 0.18, "Mat_ClinicCMU", uv=0.28)
     for wx in (-12.5, -10.3, -8.1, -5.9):
         add_framed_window(wx, FLOOR_Y + 2.16, HD, 1.60, 2.24, axis='z', mullions=3, with_drape=True, drape_in=-0.16)
 
@@ -383,23 +386,24 @@ def build_from_clinic(
         mb_trans.box(sw * 0.42, 1.15, 0.04, sx, FLOOR_Y + 1.68, vest_z - 0.12, "Mat_ClinicDrape")
         mb_ext.box(sw, 0.10, 0.18, sx, FLOOR_Y + 2.32, vest_z, "Mat_ClinicAlum")
         mb_trans.box(sw - 0.08, 1.55, 0.05, sx, FLOOR_Y + 3.15, vest_z, "Mat_ClinicGlass")
-    mb_ext.box(1.90, 1.58, 0.16, -1.6, CEIL_Y - 0.79, vest_z, "Mat_ClinicAlum")
-    # Crisp ELEMENTARY / HIGH SCHOOL transom signboard facing +Z
-    mb_ext.box(3.32, 0.86, 0.06, -1.6, FLOOR_Y + 2.86, vest_z + 0.07, "Mat_ClinicDarkMetal", bevel=0.01)
+    # Clean anodized vestibule transom spandrel + horizontal mullion + signboard
+    mb_ext.box(1.90, 1.58, 0.16, -1.6, CEIL_Y - 0.79, vest_z, "Mat_ClinicDarkMetal")
+    mb_ext.box(5.40, 0.10, 0.20, -1.6, FLOOR_Y + 2.32, vest_z, "Mat_ClinicAlum")
+    mb_ext.box(3.32, 0.88, 0.08, -1.6, FLOOR_Y + 2.86, vest_z + 0.08, "Mat_ClinicDarkMetal", bevel=0.012)
     mb_ext.quad(
-        (-3.20, FLOOR_Y + 2.47, vest_z + 0.108), (-0.00, FLOOR_Y + 2.47, vest_z + 0.108),
-        (-0.00, FLOOR_Y + 3.25, vest_z + 0.108), (-3.20, FLOOR_Y + 3.25, vest_z + 0.108),
+        (-3.20, FLOOR_Y + 2.47, vest_z + 0.125), (-0.00, FLOOR_Y + 2.47, vest_z + 0.125),
+        (-0.00, FLOOR_Y + 3.25, vest_z + 0.125), (-3.20, FLOOR_Y + 3.25, vest_z + 0.125),
         "Mat_ClinicTransomSign", normal=(0, 0, 1),
     )
 
-    # Front-Right Wing (x: +1.2..+14.0): 3 Horizontal Clerestory Windows
+    # Front-Right Wing (x: +1.2..+14.0): 3 Horizontal Clerestory Windows (watertight edge-to-edge piers)
     mb_ext.box(12.8, 1.85, 0.28, 7.6, FLOOR_Y + 0.92, HD, "Mat_ClinicSiding", uv=0.22)
     mb_int.box(12.8, 1.85, 0.08, 7.6, FLOOR_Y + 0.92, HD - 0.18, "Mat_ClinicCMU", uv=0.28)
     mb_ext.box(12.8, 0.85, 0.28, 7.6, CEIL_Y - 0.42, HD, "Mat_ClinicSiding", uv=0.22)
     mb_int.box(12.8, 0.85, 0.08, 7.6, CEIL_Y - 0.42, HD - 0.18, "Mat_ClinicCMU", uv=0.28)
-    for px in (1.5, 5.2, 9.6, 13.7):
-        mb_ext.box(0.65, WALL_H, 0.30, px, mid_y, HD, "Mat_ClinicSiding", uv=0.22)
-        mb_int.box(0.65, WALL_H, 0.08, px, mid_y, HD - 0.18, "Mat_ClinicCMU", uv=0.28)
+    for px, pw in [(1.55, 0.72), (5.38, 1.18), (9.52, 1.38), (13.55, 0.92)]:
+        mb_ext.box(pw, WALL_H, 0.30, px, mid_y, HD, "Mat_ClinicSiding", uv=0.22)
+        mb_int.box(pw, WALL_H, 0.08, px, mid_y, HD - 0.18, "Mat_ClinicCMU", uv=0.28)
     for wx in (3.35, 7.40, 11.65):
         add_framed_window(wx, FLOOR_Y + 2.48, HD, 2.90, 1.25, axis='z', mullions=2, with_drape=False)
 
@@ -482,8 +486,14 @@ def build_from_clinic(
             (-1.135, 2.50, 1.24), (-1.135, 2.50, -2.40),
             "Mat_ClinicAmbLivery", normal=(-1, 0, 0),
         )
-        # Cab, sloped windshield cowl, hood, chrome grille, headlights, mirrors & bumpers
-        mb_ext.box(2.08, 1.42, 1.35, 0.0, 1.24, 1.92, "Mat_ClinicAmbBody", bevel=0.03)
+        # Cab lower doors, recessed cab greenhouse, pillars, roof, sloped hood, grille & bumpers
+        mb_ext.box(2.08, 0.78, 1.35, 0.0, 0.92, 1.92, "Mat_ClinicAmbBody", bevel=0.03)
+        mb_ext.box(1.88, 0.56, 1.16, 0.0, 1.58, 1.88, "Mat_ClinicDarkMetal")
+        mb_ext.box(2.04, 0.14, 1.34, 0.0, 1.93, 1.90, "Mat_ClinicAmbBody", bevel=0.03)
+        for px in (-0.96, 0.96):
+            mb_ext.box(0.11, 0.62, 0.14, px, 1.59, 2.48, "Mat_ClinicAmbBody", rot=(-0.18, 0, 0), bevel=0.01)
+            mb_ext.box(0.11, 0.62, 0.16, px, 1.59, 1.32, "Mat_ClinicAmbBody", bevel=0.01)
+            mb_ext.box(0.06, 0.03, 0.16, px * 1.07, 1.12, 1.66, "Mat_ClinicSteel")
         mb_ext.box(2.02, 0.88, 0.96, 0.0, 0.96, 2.95, "Mat_ClinicAmbBody", bevel=0.04)
         mb_ext.box(1.94, 0.10, 0.82, 0.0, 1.38, 2.92, "Mat_ClinicAmbBody", rot=(0.12, 0, 0), bevel=0.02)
         mb_ext.box(1.56, 0.42, 0.08, 0.0, 0.98, 3.43, "Mat_ClinicSteel", bevel=0.01)
@@ -492,7 +502,7 @@ def build_from_clinic(
         for hx in (-0.84, 0.84):
             mb_ext.cyl(0.11, 0.11, 0.06, 14, hx, 0.98, 3.43, "Mat_ClinicWarmGlow", axis='z')
             mb_ext.box(0.06, 0.24, 0.12, hx * 1.34, 1.56, 2.15, "Mat_ClinicDarkMetal", bevel=0.008)
-        mb_trans.box(1.90, 0.66, 0.06, 0.0, 1.62, 2.54, "Mat_ClinicGlass", rot=(-0.22, 0, 0))
+        mb_ext.box(0.32, 0.16, 0.04, 0.0, 0.56, 3.57, "Mat_ClinicTrimWhite", bevel=0.004)
         mb_ext.box(2.14, 0.20, 0.22, 0.0, 0.52, 3.46, "Mat_ClinicSteel", bevel=0.015)
         mb_ext.box(2.28, 0.20, 0.24, 0.0, 0.52, -2.52, "Mat_ClinicSteel", bevel=0.015)
         # Rear patient doors seam, step & emergency lightbar
@@ -508,6 +518,11 @@ def build_from_clinic(
             mb_ext.cyl(0.44, 0.44, 0.30, 18, tx, 0.44, tz, "Mat_ClinicTire", axis='x')
             mb_ext.cyl(0.25, 0.25, 0.315, 16, tx, 0.44, tz, "Mat_ClinicSteel", axis='x')
             mb_ext.cyl(0.11, 0.11, 0.33, 12, tx, 0.44, tz, "Mat_ClinicDarkMetal", axis='x')
+
+    with mb_trans.frame((14.5, 0.0, 11.8), -0.38):
+        mb_trans.box(1.82, 0.56, 0.04, 0.0, 1.59, 2.49, "Mat_ClinicGlass", rot=(-0.18, 0, 0))
+        for sx in (-1.01, 1.01):
+            mb_trans.box(0.04, 0.52, 0.96, sx, 1.59, 1.90, "Mat_ClinicGlass")
 
     # =========================================================================
     # 5. INTERIOR PARTITIONS & ENCLOSED ROOMS (MATCHING clinic.js WALLS)
@@ -569,14 +584,20 @@ def build_from_clinic(
             add_wooden_folding_chair(row_x, FLOOR_Y, cz, 0.0)
 
     # Main Hall Ward Bed (-1.2, FLOOR_Y, +1.4 — exact beds.js Clinic Ward Bed coord) + Armchair
-    mb_props.box(2.15, 0.50, 1.52, -1.2, FLOOR_Y + 0.25, 1.4, "Mat_ClinicOchreBed", bevel=0.04)
-    mb_props.box(0.44, 0.16, 0.90, -0.42, FLOOR_Y + 0.56, 1.4, "Mat_ClinicWhiteSheet", bevel=0.03)
-    mb_props.box(0.10, 0.96, 1.56, -0.08, FLOOR_Y + 0.48, 1.4, "Mat_ClinicDarkWood", bevel=0.01)
+    mb_props.box(2.14, 0.12, 1.50, -1.2, FLOOR_Y + 0.20, 1.4, "Mat_ClinicDarkWood", bevel=0.01)
+    for lx, lz in [(-0.98, -0.68), (0.98, -0.68), (-0.98, 0.68), (0.98, 0.68)]:
+        mb_props.cyl(0.032, 0.025, 0.20, 8, -1.2 + lx, FLOOR_Y + 0.10, 1.4 + lz, "Mat_ClinicDarkWood")
+    mb_props.box(2.08, 0.20, 1.46, -1.2, FLOOR_Y + 0.35, 1.4, "Mat_ClinicWhiteSheet", bevel=0.03)
+    mb_props.box(1.56, 0.18, 1.52, -1.46, FLOOR_Y + 0.40, 1.4, "Mat_ClinicOchreBed", bevel=0.045)
+    for pz in (1.06, 1.74):
+        mb_props.box(0.42, 0.14, 0.56, -0.44, FLOOR_Y + 0.51, pz, "Mat_ClinicWhiteSheet", bevel=0.04)
+    mb_props.box(0.10, 0.96, 1.56, -0.08, FLOOR_Y + 0.48, 1.4, "Mat_ClinicDarkWood", bevel=0.015)
 
-    mb_props.box(0.88, 0.40, 0.86, -3.15, FLOOR_Y + 0.20, 1.4, "Mat_ClinicBeigeChair", bevel=0.03)
-    mb_props.box(0.20, 0.74, 0.86, -3.52, FLOOR_Y + 0.58, 1.4, "Mat_ClinicBeigeChair", bevel=0.03)
+    mb_props.box(0.86, 0.24, 0.84, -3.15, FLOOR_Y + 0.16, 1.4, "Mat_ClinicDarkWood", bevel=0.015)
+    mb_props.box(0.76, 0.16, 0.72, -3.12, FLOOR_Y + 0.34, 1.4, "Mat_ClinicBeigeChair", bevel=0.035)
+    mb_props.box(0.22, 0.58, 0.78, -3.48, FLOOR_Y + 0.64, 1.4, "Mat_ClinicBeigeChair", bevel=0.035)
     for az in (-0.36, 0.36):
-        mb_props.box(0.76, 0.16, 0.12, -3.15, FLOOR_Y + 0.48, 1.4 + az, "Mat_ClinicBeigeChair", bevel=0.02)
+        mb_props.box(0.78, 0.24, 0.14, -3.15, FLOOR_Y + 0.44, 1.4 + az, "Mat_ClinicBeigeChair", bevel=0.03)
 
     # Detailed Spoked Vintage Wheelchair (-0.8, FLOOR_Y, -7.6)
     wc_x, wc_z = -0.8, -7.6
@@ -646,16 +667,43 @@ def build_from_clinic(
     mb_props.cyl(0.016, 0.022, 1.88, 10, iv_x, FLOOR_Y + 0.98, iv_z, "Mat_ClinicSteel")
     mb_props.box(0.10, 0.20, 0.05, iv_x + 0.12, FLOOR_Y + 1.72, iv_z, "Mat_ClinicGlass")
 
-    # Tall Red Cross Medical Supply Cabinet (13.35, FLOOR_Y, -1.1) + Doctor's Desk (9.0, FLOOR_Y, 3.2)
+    # Tall Glazed Red Cross Medical Supply Cabinet (13.35, FLOOR_Y, -1.1) + Eye Chart + Doctor's Desk
     mb_props.box(0.58, 2.05, 1.85, 13.35, FLOOR_Y + 1.02, -1.1, "Mat_ClinicWhiteSheet", bevel=0.012)
-    mb_props.box(0.06, 0.40, 0.12, 13.04, FLOOR_Y + 1.56, -1.1, "Mat_ClinicRedCross")
-    mb_props.box(0.06, 0.12, 0.40, 13.04, FLOOR_Y + 1.56, -1.1, "Mat_ClinicRedCross")
-    mb_props.box(1.55, 0.78, 0.80, 9.0, FLOOR_Y + 0.39, 3.2, "Mat_ClinicWood", bevel=0.012, uv=0.4)
+    for dz in (-1.54, -0.66):
+        mb_props.box(0.03, 1.82, 0.82, 13.05, FLOOR_Y + 1.02, dz, "Mat_ClinicTrimWhite", bevel=0.008)
+        mb_props.box(0.04, 0.14, 0.03, 13.02, FLOOR_Y + 1.04, dz + (0.28 if dz < -1.0 else -0.28), "Mat_ClinicSteel")
+    mb_props.box(0.06, 0.40, 0.12, 13.02, FLOOR_Y + 1.56, -1.1, "Mat_ClinicRedCross")
+    mb_props.box(0.06, 0.12, 0.40, 13.02, FLOOR_Y + 1.56, -1.1, "Mat_ClinicRedCross")
+
+    # Snellen Eye Chart on z = -2.4 plaster partition wall
+    mb_props.box(0.72, 0.92, 0.03, 9.6, FLOOR_Y + 1.92, -2.29, "Mat_ClinicDarkWood", bevel=0.006)
+    mb_props.quad(
+        (9.28, FLOOR_Y + 1.50, -2.27), (9.92, FLOOR_Y + 1.50, -2.27),
+        (9.92, FLOOR_Y + 2.34, -2.27), (9.28, FLOOR_Y + 2.34, -2.27),
+        "Mat_ClinicEyeChart", normal=(0, 0, 1),
+    )
+    # Doctor's rolling medical stool beside exam table
+    mb_props.cyl(0.18, 0.18, 0.08, 14, 10.6, FLOOR_Y + 0.52, -0.25, "Mat_ClinicExamPad")
+    mb_props.cyl(0.025, 0.025, 0.44, 8, 10.6, FLOOR_Y + 0.28, -0.25, "Mat_ClinicSteel")
+    for a in range(4):
+        ang = a * math.pi * 0.5
+        mb_props.cyl(0.016, 0.016, 0.36, 8, 10.6, FLOOR_Y + 0.06, -0.25, "Mat_ClinicSteel", axis='x', rot=(0, ang, 0))
+
+    mb_props.box(1.55, 0.06, 0.80, 9.0, FLOOR_Y + 0.75, 3.2, "Mat_ClinicWood", bevel=0.012, uv=0.4)
+    for lx, lz in [(-0.68, -0.32), (0.68, -0.32), (-0.68, 0.32), (0.68, 0.32)]:
+        mb_props.box(0.06, 0.72, 0.06, 9.0 + lx, FLOOR_Y + 0.36, 3.2 + lz, "Mat_ClinicDarkWood")
+    mb_props.box(0.54, 0.68, 0.66, 9.45, FLOOR_Y + 0.36, 3.2, "Mat_ClinicWood", bevel=0.01)
     mb_props.lathe([(0.09, 0), (0.04, 0.18)], 12, 8.6, FLOOR_Y + 0.78, 3.2, "Mat_ClinicBrass", smooth=True)
     mb_props.lathe([(0.15, 0), (0.09, 0.18)], 14, 8.6, FLOOR_Y + 0.96, 3.2, "Mat_ClinicWarmGlow", smooth=True)
     mb_props.box(0.32, 0.03, 0.24, 9.15, FLOOR_Y + 0.795, 3.15, "Mat_ClinicSteel", bevel=0.004)
-    mb_props.box(0.46, 0.06, 0.46, 9.0, FLOOR_Y + 0.44, 2.38, "Mat_ClinicDarkMetal", bevel=0.01)
-    mb_props.cyl(0.025, 0.028, 0.42, 8, 9.0, FLOOR_Y + 0.21, 2.38, "Mat_ClinicSteel")
+    # Full swivel chair with backrest & casters
+    mb_props.box(0.46, 0.07, 0.46, 9.0, FLOOR_Y + 0.44, 2.38, "Mat_ClinicDarkMetal", bevel=0.015)
+    mb_props.box(0.44, 0.38, 0.06, 9.0, FLOOR_Y + 0.74, 2.18, "Mat_ClinicDarkMetal", bevel=0.015)
+    mb_props.box(0.05, 0.34, 0.03, 9.0, FLOOR_Y + 0.56, 2.15, "Mat_ClinicSteel")
+    mb_props.cyl(0.025, 0.028, 0.38, 8, 9.0, FLOOR_Y + 0.23, 2.38, "Mat_ClinicSteel")
+    for a in range(4):
+        ang = a * math.pi * 0.5 + 0.4
+        mb_props.cyl(0.015, 0.015, 0.48, 8, 9.0, FLOOR_Y + 0.05, 2.38, "Mat_ClinicSteel", axis='x', rot=(0, ang, 0))
 
     # =========================================================================
     # 9. ENCLOSED BASEMENT STAIRWELL & UNDERGROUND AUTOPSY/BOILER BASEMENT
@@ -744,7 +792,7 @@ def build_from_clinic(
     # =========================================================================
     # 11. PREVIEW STUDIO & RENDERS (IF REQUESTED)
     # =========================================================================
-    if render_mode in ("exterior", "interior", "all"):
+    if render_mode in ("setup", "exterior", "interior", "all"):
         sc = bpy.context.scene
         pcol = cols["Preview_Studio"]
 
@@ -810,7 +858,11 @@ def build_from_clinic(
         mb_prev = fl.MB(pcol, "Preview_Environment", mats)
         mats.add("Mat_PreviewGround", color=srgb(0.18, 0.22, 0.14), roughness=0.94)
         mats.add("Mat_PreviewRoad", color=srgb(0.14, 0.14, 0.15), roughness=0.88)
-        mb_prev.box(90.0, 0.4, 90.0, 0.0, -0.22, 0.0, "Mat_PreviewGround", uv=0.1)
+        # Cut out terrain strictly outside the building footprint (-14.2..+14.2, -9.2..+9.2) so basement stays open!
+        mb_prev.box(100.0, 0.4, 40.0, 0.0, -0.22, HD + 20.25, "Mat_PreviewGround", uv=0.1)
+        mb_prev.box(100.0, 0.4, 40.0, 0.0, -0.22, -HD - 20.25, "Mat_PreviewGround", uv=0.1)
+        mb_prev.box(36.0, 0.4, 18.5, -HW - 18.25, -0.22, 0.0, "Mat_PreviewGround", uv=0.1)
+        mb_prev.box(36.0, 0.4, 18.5, HW + 18.25, -0.22, 0.0, "Mat_PreviewGround", uv=0.1)
         mb_prev.box(46.0, 0.04, 14.0, 4.0, 0.0, HD + 7.5, "Mat_PreviewRoad", uv=0.15)
         mb_prev.finish()
 
@@ -819,7 +871,8 @@ def build_from_clinic(
         pcol.objects.link(cam_obj)
         sc.camera = cam_obj
 
-        render_clinic_previews(preview_dir=preview_dir, which=render_mode)
+        if render_mode != "setup":
+            render_clinic_previews(preview_dir=preview_dir, which=render_mode)
 
     if export_glb_path:
         fl.export_glb(blend_path, export_glb_path, "Clinic_Exterior_Shell")

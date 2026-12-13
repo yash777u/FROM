@@ -772,12 +772,12 @@ def tex_school_siding(rng, S=1024, rows=14, cols=6, base=(0.74, 0.72, 0.65)):
     fine = fbm(S, rng, 56, 2)
     streak = np.repeat(fbm(S, rng, 20, 3)[:1, :], S, axis=0)
 
-    peel_mask = np.clip((peel_n - 0.64) * 5.0, 0.0, 1.0) * 0.75
-    streak_mask = np.clip((streak - 0.45) * 1.8, 0.0, 1.0) * np.clip(1.0 - yy * 0.75, 0.15, 1.0)
+    peel_mask = np.clip((peel_n - 0.67) * 4.5, 0.0, 1.0) * 0.42
+    streak_mask = np.clip((streak - 0.48) * 1.6, 0.0, 1.0) * np.clip(1.0 - yy * 0.75, 0.15, 1.0)
 
-    paint_var = (0.90 + 0.14 * weather) * (0.95 + 0.09 * fine)
+    paint_var = (0.91 + 0.12 * weather) * (0.95 + 0.08 * fine)
     col = np.zeros((S, S, 3), dtype=np.float32)
-    bare_wood = np.array([0.42, 0.36, 0.28])
+    bare_wood = np.array([0.55, 0.52, 0.46])
     for c in range(3):
         c_paint = base[c] * paint_var * (0.86 + 0.14 * bevel)
         col[..., c] = c_paint * (1.0 - peel_mask) + bare_wood[c] * peel_mask
@@ -944,6 +944,196 @@ def tex_halloween_backdrop(rng, S=512):
     cat = cat_body | cat_head | ear_l | ear_r
     col = np.where(cat[..., None], np.array([0.03, 0.03, 0.04]), col)
     return np.clip(col, 0, 1).astype(np.float32)
+
+
+def tex_eye_chart(rng, S=256):
+    """Clinical Snellen vision test chart poster for Kristi's Exam Room."""
+    paper = fbm(S, rng, 14, 2)
+    col = np.ones((S, S, 3), dtype=np.float32) * np.array([0.88, 0.86, 0.80]) * (0.95 + 0.08 * paper)[..., None]
+    ink = np.array([0.12, 0.13, 0.14])
+    draw_text(col, "E", S // 2, int(S * 0.82), 6, 7, ink)
+    draw_text(col, "F P", S // 2, int(S * 0.65), 4, 4, ink)
+    draw_text(col, "T O Z", S // 2, int(S * 0.50), 3, 3, ink)
+    col[int(S * 0.41):int(S * 0.42), int(S * 0.22):int(S * 0.78)] = np.array([0.16, 0.48, 0.26])
+    draw_text(col, "L P E D", S // 2, int(S * 0.32), 2, 2, ink)
+    col[int(S * 0.23):int(S * 0.24), int(S * 0.22):int(S * 0.78)] = np.array([0.74, 0.18, 0.16])
+    draw_text(col, "P E C F D", S // 2, int(S * 0.14), 2, 2, ink)
+    return np.clip(col, 0, 1).astype(np.float32)
+
+
+def tex_human_face_pbr(
+    rng,
+    S=1024,
+    skin_base=(0.76, 0.56, 0.45),
+    lip_tint=(0.55, 0.28, 0.27),
+    brow_col=(0.14, 0.10, 0.08),
+    age=0.0,
+    stubble=0.0,
+    grin=0.0,
+):
+    """UV-aligned craniofacial PBR skin map (col, nrm, rough) with pores, brows, lashes, blush & lips."""
+    yy = np.linspace(0, 1, S, endpoint=False)[:, None]
+    xx = np.linspace(0, 1, S, endpoint=False)[None, :]
+    dx = xx - 0.50
+    adx = np.abs(dx)
+
+    pores = fbm(S, rng, 110, 2)
+    mottle = fbm(S, rng, 10, 3)
+    fine = fbm(S, rng, 42, 3)
+
+    col = np.ones((S, S, 3), dtype=np.float32) * np.array(skin_base, dtype=np.float32)
+    col *= (0.94 + 0.08 * mottle)[..., None] * (0.96 + 0.06 * fine)[..., None]
+
+    # Subsurface warmth across cheeks, nose tip, chin & ears
+    cheek_warm = np.exp(-((adx - 0.082) ** 2 / 0.0022 + (yy - 0.605) ** 2 / 0.0032))
+    nose_warm = np.exp(-((dx) ** 2 / 0.00055 + (yy - 0.585) ** 2 / 0.0018))
+    ear_warm = np.exp(-((adx - 0.25) ** 2 / 0.0025 + (yy - 0.62) ** 2 / 0.0045))
+    warm_mask = np.clip(0.55 * cheek_warm + 0.50 * nose_warm + 0.45 * ear_warm, 0.0, 1.0)
+    blush = np.array([min(1.0, skin_base[0] * 1.08 + 0.10), skin_base[1] * 0.80, skin_base[2] * 0.76], dtype=np.float32)
+    col = col * (1.0 - 0.42 * warm_mask)[..., None] + blush * (0.42 * warm_mask)[..., None]
+
+    # Orbital shadow & under-eye soft crease around sockets (u=0.5 +- 0.056, v=0.685)
+    eye_s = np.exp(-((adx - 0.056) ** 2 / 0.00075 + (yy - 0.682) ** 2 / 0.00085))
+    undereye = np.exp(-((adx - 0.056) ** 2 / 0.00060 + (yy - 0.652) ** 2 / 0.00018))
+    col *= (1.0 - 0.14 * eye_s - (0.10 + 0.14 * age) * undereye)[..., None]
+
+    # Darkened eyelid lash rim around almond eye apertures
+    lash = np.exp(-((adx - 0.056) ** 2 / 0.00034 + (yy - 0.692) ** 2 / 0.000045))
+    col = col * (1.0 - 0.58 * lash)[..., None] + np.array(brow_col, dtype=np.float32) * (0.58 * lash)[..., None]
+
+    # Sculpted arched eyebrows with hair-fiber micro-variation (v ~ 0.748)
+    brow_y = 0.746 + 0.012 * np.exp(-((adx - 0.062) ** 2 / 0.00045)) - 0.008 * grin * np.exp(-((adx - 0.036) ** 2 / 0.0002))
+    brow_mask = np.clip(1.0 - np.abs(yy - brow_y) / 0.010, 0.0, 1.0) * np.clip(1.0 - np.abs(adx - 0.056) / 0.032, 0.0, 1.0)
+    brow_strands = 0.55 + 0.45 * np.clip(fbm(S, rng, 140, 2) * 1.4, 0.0, 1.0)
+    bm = np.clip(brow_mask * brow_strands, 0.0, 1.0)[..., None]
+    col = col * (1.0 - 0.85 * bm) + np.array(brow_col, dtype=np.float32) * (0.85 * bm)
+
+    # Recessed nostril shadows (u=0.5 +- 0.013, v=0.558)
+    nostril = np.exp(-((adx - 0.013) ** 2 / 0.000045 + (yy - 0.558) ** 2 / 0.00008))
+    col *= (1.0 - 0.68 * nostril)[..., None]
+
+    # Vermilion lips (centered v=0.474, wider on Smiley/creatures with grin)
+    mouth_hw = 0.044 + 0.022 * grin
+    upper_bow = 0.484 + 0.004 * np.cos(adx / max(0.02, mouth_hw) * math.pi * 2.0)
+    lower_bow = 0.464 - 0.003 * np.cos(adx / max(0.02, mouth_hw) * math.pi)
+    in_lips = (adx < mouth_hw) & (yy >= lower_bow - 0.011) & (yy <= upper_bow + 0.010)
+    lip_soft = np.clip(1.0 - (adx / mouth_hw) ** 2, 0.0, 1.0) * np.clip(1.0 - np.abs(yy - 0.474) / 0.019, 0.0, 1.0)
+    lm = np.where(in_lips, lip_soft, lip_soft * 0.4)[..., None]
+    col = col * (1.0 - 0.65 * lm) + np.array(lip_tint, dtype=np.float32) * (0.65 * lm)
+    mouth_crease = np.exp(-((yy - 0.474) ** 2 / 0.000020)) * (adx < mouth_hw * 1.05)
+    col *= (1.0 - 0.42 * mouth_crease)[..., None]
+
+    # Optional male facial stubble along jaw/chin/upper lip
+    if stubble > 0.01:
+        jaw_mask = np.clip(1.0 - (yy - 0.43) / 0.14, 0.0, 1.0) * np.clip((yy - 0.25) / 0.06, 0.0, 1.0) * (adx < 0.16)
+        stache = np.exp(-((yy - 0.515) ** 2 / 0.00030)) * (adx < 0.050)
+        sb = np.clip((jaw_mask + stache) * (0.45 + 0.55 * pores) * stubble, 0.0, 0.65)[..., None]
+        col *= (1.0 - sb * 0.55)
+
+    # Age lines (crow's feet, nasolabial fold & forehead creases)
+    if age > 0.01:
+        fold = np.exp(-((adx - (0.022 + (0.58 - yy) * 0.35)) ** 2 / 0.00006)) * (yy > 0.44) * (yy < 0.58)
+        fhead = (np.sin(yy * 220.0) ** 8) * (yy > 0.77) * (yy < 0.84) * (adx < 0.09)
+        col *= (1.0 - age * np.clip(0.28 * fold + 0.16 * fhead, 0.0, 0.35))[..., None]
+
+    # Micro pore + lip crease height -> normal map & oil/T-zone roughness map
+    h = 0.50 + 0.14 * (pores - 0.5) + 0.08 * (mottle - 0.5) - 0.22 * nostril + 0.16 * np.squeeze(bm) + 0.14 * np.squeeze(lm)
+    rough = 0.56 - 0.18 * np.squeeze(lm) - 0.08 * nose_warm + 0.10 * np.squeeze(bm) + 0.06 * (pores - 0.5)
+    return np.clip(col, 0, 1).astype(np.float32), normal_from_height(h, 2.2), rough_from_gray(rough)
+
+
+def tex_monster_face_pbr(rng, S=1024):
+    """Cadaverous veined gray-green desiccated Night Creature face (col, nrm, rough)."""
+    yy = np.linspace(0, 1, S, endpoint=False)[:, None]
+    xx = np.linspace(0, 1, S, endpoint=False)[None, :]
+    dx = xx - 0.50
+    adx = np.abs(dx)
+
+    parch = fbm(S, rng, 18, 4)
+    pores = fbm(S, rng, 120, 2)
+    vein_f = fbm(S, rng, 14, 3)
+    vein = np.exp(-((np.abs(vein_f - 0.50) / 0.028) ** 2)) * (adx < 0.22) * (yy > 0.30)
+
+    col = np.ones((S, S, 3), dtype=np.float32) * np.array([0.46, 0.50, 0.45])
+    col *= (0.82 + 0.32 * parch)[..., None] * (0.94 + 0.10 * pores)[..., None]
+    col = col * (1.0 - 0.42 * vein[..., None]) + np.array([0.16, 0.20, 0.22]) * (0.42 * vein[..., None])
+
+    # Deeply blackened gaunt eye sockets & sunken cheeks
+    eye_pit = np.exp(-((adx - 0.056) ** 2 / 0.0012 + (yy - 0.685) ** 2 / 0.0014))
+    cheek_hollow = np.exp(-((adx - 0.090) ** 2 / 0.0016 + (yy - 0.54) ** 2 / 0.0035))
+    col *= (1.0 - 0.58 * eye_pit - 0.28 * cheek_hollow)[..., None]
+
+    # Crimson blood & raw tissue streaking around ripped mouth & chin
+    maw_halo = np.exp(-((dx / 0.088) ** 2 + ((yy - 0.455) / 0.052) ** 2))
+    drip = np.repeat(fbm(S, rng, 40, 2)[:1, :], S, axis=0)
+    blood = np.clip(maw_halo * 1.15 + np.clip(drip - 0.56, 0, 1) * np.clip(0.50 - yy, 0, 1) * 4.5 * (adx < 0.075), 0.0, 0.92)
+    blood_col = np.array([0.36, 0.03, 0.03], dtype=np.float32)
+    col = col * (1.0 - blood[..., None]) + blood_col * blood[..., None]
+
+    h = 0.52 + 0.24 * (parch - 0.5) + 0.12 * (pores - 0.5) - 0.18 * eye_pit + 0.14 * vein
+    rough = np.where(blood > 0.25, 0.24, 0.72 + 0.18 * (1.0 - parch))
+    return np.clip(col, 0, 1).astype(np.float32), normal_from_height(h, 3.2), rough_from_gray(rough)
+
+
+def tex_eyeball(rng, S=512, iris_col=(0.24, 0.34, 0.22), monster=False):
+    """High-detail human or jaundiced predator eyeball map (iris fibers, limbal ring, sclera veins)."""
+    yy = np.linspace(0, 1, S, endpoint=False)[:, None]
+    xx = np.linspace(0, 1, S, endpoint=False)[None, :]
+    # Centered on front pole (u=0.5, v=0.5)
+    rx = xx - 0.50
+    ry = yy - 0.50
+    r = np.hypot(rx, ry)
+    ang = np.arctan2(ry, rx)
+
+    iris_r = 0.165 if not monster else 0.205
+    pupil_r = 0.068 if not monster else 0.082
+
+    vein_n = fbm(S, rng, 18, 3)
+    sclera_vein = np.exp(-((np.abs(vein_n - 0.50) / 0.025) ** 2)) * np.clip((r - iris_r) * 5.0, 0.0, 1.0)
+    sclera_col = np.array([0.84, 0.80, 0.76] if not monster else [0.76, 0.74, 0.34], dtype=np.float32)
+    col = np.ones((S, S, 3), dtype=np.float32) * sclera_col
+    col *= (1.0 - 0.18 * np.clip(r - iris_r, 0, 0.3))[..., None]
+    col = col * (1.0 - 0.35 * sclera_vein[..., None]) + np.array([0.62, 0.16, 0.16]) * (0.35 * sclera_vein[..., None])
+
+    # Radial iris fibers + limbal dark ring
+    fibers = 0.72 + 0.36 * np.sin(ang * 42.0 + vein_n * 6.0) * 0.5
+    limbus = np.exp(-((r - iris_r) / 0.022) ** 2)
+    iris_rgb = np.array([0.82, 0.74, 0.18] if monster else iris_col, dtype=np.float32) * fibers[..., None]
+    in_iris = r < iris_r
+    col = np.where(in_iris[..., None], iris_rgb, col)
+    col = np.where((r < iris_r + 0.015)[..., None], col * (1.0 - 0.55 * limbus)[..., None], col)
+    in_pupil = r < pupil_r if not monster else (np.abs(rx) < 0.032) & (np.abs(ry) < 0.125)
+    col = np.where(in_pupil[..., None], np.array([0.02, 0.02, 0.025]), col)
+    return np.clip(col, 0, 1).astype(np.float32)
+
+
+def tex_hair_strands(rng, S=512, base=(0.16, 0.12, 0.09)):
+    """Directional combed hair strand albedo + normal + roughness map."""
+    yy = np.linspace(0, 1, S, endpoint=False)[:, None]
+    xx = np.linspace(0, 1, S, endpoint=False)[None, :]
+    strand = np.sin(xx * math.pi * 160.0 + fbm(S, rng, 14, 3) * 5.0) * 0.5 + 0.5
+    clump = np.repeat(fbm(S, rng, 26, 3)[:1, :], S, axis=0)
+    v = (0.76 + 0.28 * clump) * (0.86 + 0.22 * strand)
+    col = np.stack([base[0] * v, base[1] * v, base[2] * v], -1)
+    h = 0.55 * strand + 0.35 * clump
+    rough = 0.42 + 0.24 * (1.0 - strand)
+    return np.clip(col, 0, 1).astype(np.float32), normal_from_height(h, 2.8), rough_from_gray(rough)
+
+
+def tex_fabric_weave(rng, S=512, base=(0.28, 0.26, 0.24), wear=0.35):
+    """Fine woven cloth PBR albedo + micro-weave normal + roughness map."""
+    yy = np.linspace(0, 1, S, endpoint=False)[:, None]
+    xx = np.linspace(0, 1, S, endpoint=False)[None, :]
+    warp = 0.5 + 0.5 * np.sin(xx * math.pi * 140.0)
+    weft = 0.5 + 0.5 * np.sin(yy * math.pi * 140.0)
+    weave = 0.5 * (warp + weft)
+    fold = fbm(S, rng, 6, 4)
+    col = np.zeros((S, S, 3), dtype=np.float32)
+    for c in range(3):
+        col[..., c] = base[c] * (0.86 + 0.20 * fold) * (0.92 + 0.14 * weave)
+    h = 0.45 * weave + 0.35 * fold
+    rough = 0.78 + 0.14 * (1.0 - fold) - 0.12 * wear
+    return np.clip(col, 0, 1).astype(np.float32), normal_from_height(h, 2.0), rough_from_gray(rough)
 # Materials
 # ---------------------------------------------------------------------------
 class Mats:

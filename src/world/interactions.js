@@ -14,11 +14,22 @@ export class InteractionManager {
     this.promptText = document.getElementById('interact-text');
 
     this.isTouch =
-      'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 820;
+      'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 920;
 
     if (this.promptKey) {
       this.promptKey.textContent = this.isTouch ? '●' : 'E';
     }
+
+    window.addEventListener('resize', () => {
+      this.isTouch =
+        'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 920;
+      if (this.promptKey) {
+        this.promptKey.textContent = this.isTouch ? '●' : 'E';
+      }
+      if (this.activeTarget) {
+        this._syncPromptText();
+      }
+    });
 
     if (this.promptBtn) {
       let lastTouchMs = 0;

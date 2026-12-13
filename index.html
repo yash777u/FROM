@@ -242,19 +242,42 @@
           </div>
         </div>
         <div class="veh-controls-row">
-          <div class="veh-ctrl-group veh-steer-group">
-            <button id="veh-btn-left" class="veh-ctrl-btn" type="button">◀ A</button>
-            <button id="veh-btn-right" class="veh-ctrl-btn" type="button">D ▶</button>
+          <div class="veh-ctrl-group veh-steer-group" role="group" aria-label="Steering">
+            <button id="veh-btn-left" class="veh-ctrl-btn veh-steer-btn" type="button" aria-label="Steer Left">
+              <span class="veh-btn-icon" aria-hidden="true">◀</span>
+              <span class="veh-btn-key">A</span>
+            </button>
+            <button id="veh-btn-right" class="veh-ctrl-btn veh-steer-btn" type="button" aria-label="Steer Right">
+              <span class="veh-btn-key">D</span>
+              <span class="veh-btn-icon" aria-hidden="true">▶</span>
+            </button>
           </div>
-          <div class="veh-ctrl-group veh-mid-group">
-            <button id="veh-btn-horn" class="veh-ctrl-btn" type="button">📯 H</button>
-            <button id="veh-btn-lights" class="veh-ctrl-btn" type="button">💡 F</button>
-            <button id="veh-btn-seat" class="veh-ctrl-btn" type="button" title="Switch Seat (Q)">⇄</button>
+          <div class="veh-ctrl-group veh-mid-group" role="group" aria-label="Vehicle Utilities">
+            <button id="veh-btn-horn" class="veh-ctrl-btn veh-util-btn" type="button" aria-label="Horn">
+              <span class="veh-btn-icon" aria-hidden="true">📯</span>
+              <span class="veh-btn-key">H</span>
+            </button>
+            <button id="veh-btn-lights" class="veh-ctrl-btn veh-util-btn" type="button" aria-label="Headlights">
+              <span class="veh-btn-icon" aria-hidden="true">💡</span>
+              <span class="veh-btn-key">F</span>
+            </button>
+            <button id="veh-btn-seat" class="veh-ctrl-btn veh-util-btn" type="button" title="Switch Seat (Q)" aria-label="Switch Seat">
+              <span class="veh-btn-icon" aria-hidden="true">⇄</span>
+            </button>
           </div>
-          <div class="veh-ctrl-group veh-pedal-group">
-            <button id="veh-btn-rev" class="veh-ctrl-btn" type="button">REV S</button>
-            <button id="veh-btn-brake" class="veh-ctrl-btn veh-brake" type="button">DRIFT</button>
-            <button id="veh-btn-gas" class="veh-ctrl-btn veh-gas" type="button">GAS W</button>
+          <div class="veh-ctrl-group veh-pedal-group" role="group" aria-label="Pedals">
+            <button id="veh-btn-rev" class="veh-ctrl-btn veh-pedal-btn veh-rev" type="button" aria-label="Reverse">
+              <span class="veh-btn-label">REV</span>
+              <span class="veh-btn-key">S</span>
+            </button>
+            <button id="veh-btn-brake" class="veh-ctrl-btn veh-pedal-btn veh-brake" type="button" aria-label="Drift / Handbrake">
+              <span class="veh-btn-label">DRIFT</span>
+            </button>
+            <button id="veh-btn-gas" class="veh-ctrl-btn veh-pedal-btn veh-gas" type="button" aria-label="Accelerate">
+              <span class="veh-btn-icon veh-gas-arrow" aria-hidden="true">▲</span>
+              <span class="veh-btn-label">GAS</span>
+              <span class="veh-btn-key">W</span>
+            </button>
           </div>
         </div>
       </div>

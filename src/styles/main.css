@@ -891,7 +891,7 @@ body,
 .vehicle-hud {
   position: fixed;
   left: 50%;
-  bottom: calc(108px + var(--safe-bottom));
+  bottom: calc(96px + var(--safe-bottom));
   transform: translateX(-50%);
   z-index: 29;
   display: flex;
@@ -905,6 +905,13 @@ body,
   backdrop-filter: blur(12px);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.62);
   pointer-events: auto;
+}
+
+.vehicle-hud.passenger-only .veh-top-row,
+.vehicle-hud.passenger-only .veh-steer-group,
+.vehicle-hud.passenger-only .veh-pedal-group,
+.vehicle-hud.passenger-only #veh-btn-horn {
+  display: none !important;
 }
 
 .veh-top-row {
@@ -921,6 +928,10 @@ body,
 }
 
 .veh-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   padding: 6px 10px;
   border-radius: 7px;
   border: 1px solid rgba(180, 192, 200, 0.34);
@@ -932,6 +943,15 @@ body,
   cursor: pointer;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.veh-gas-arrow {
+  display: none;
+  font-size: 11px;
+  line-height: 1;
 }
 
 .veh-ctrl-btn:active,
@@ -940,16 +960,42 @@ body,
   border-color: #ff7a6b;
 }
 
+.veh-ctrl-btn.veh-rev {
+  border-color: rgba(232, 168, 72, 0.5);
+  background: rgba(46, 40, 26, 0.82);
+  color: #f7e6c4;
+}
+
 .veh-ctrl-btn.veh-gas {
   border-color: rgba(78, 201, 120, 0.65);
   background: rgba(34, 92, 54, 0.72);
   color: #d9ffe6;
 }
 
+.veh-ctrl-btn.veh-gas.active,
+.veh-ctrl-btn.veh-gas:active {
+  background: rgba(52, 152, 84, 0.9);
+  border-color: #6ee89a;
+}
+
 .veh-ctrl-btn.veh-brake {
   border-color: rgba(224, 72, 62, 0.65);
   background: rgba(115, 28, 24, 0.72);
   color: #ffe2de;
+}
+
+.veh-ctrl-btn.veh-util-btn.active {
+  background: rgba(212, 178, 89, 0.34);
+  border-color: var(--gold-bright);
+  color: var(--gold-bright);
+}
+
+body.is-driving #prompt-stack {
+  bottom: calc(194px + var(--safe-bottom));
+}
+
+body.is-vehicle-passenger #prompt-stack {
+  bottom: calc(164px + var(--safe-bottom));
 }
 
 .veh-speed-box {
@@ -1338,7 +1384,7 @@ body,
 /* NPC Dialogue Banner */
 .npc-dialogue {
   position: fixed;
-  bottom: calc(114px + var(--safe-bottom));
+  bottom: calc(174px + var(--safe-bottom));
   left: 50%;
   transform: translateX(-50%);
   z-index: 28;
@@ -1349,6 +1395,10 @@ body,
   border: 1px solid rgba(212, 178, 89, 0.55);
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.65);
   pointer-events: none;
+}
+
+body.is-driving .npc-dialogue {
+  bottom: calc(272px + var(--safe-bottom));
 }
 
 .npc-dialogue.hidden {
@@ -2003,6 +2053,20 @@ body.is-mobile #hud-top {
   right: calc(10px + var(--safe-right));
 }
 
+body.is-mobile .hud-left-stack,
+body.is-mobile .hud-right-stack {
+  pointer-events: none;
+}
+
+body.is-mobile #mobile-vitals-pill,
+body.is-mobile .zone-card,
+body.is-mobile #objective-card,
+body.is-mobile #weapon-hud,
+body.is-mobile #btn-mobile-menu,
+body.is-mobile #minimap-btn {
+  pointer-events: auto;
+}
+
 body.is-mobile #touch-look-zone {
   inset: 0;
   top: calc(44px + var(--safe-top));
@@ -2055,12 +2119,12 @@ body.is-mobile.mob-show-toolbar #touch-actions {
 
 /* Centered stacked interaction / talisman prompts */
 body.is-mobile #prompt-stack {
-  bottom: calc(162px + var(--safe-bottom));
+  bottom: calc(166px + var(--safe-bottom));
   max-width: calc(100vw - 24px);
 }
 
 body.is-mobile.mob-show-toolbar #prompt-stack {
-  bottom: calc(204px + var(--safe-bottom));
+  bottom: calc(206px + var(--safe-bottom));
 }
 
 body.is-mobile .interact-prompt,
@@ -2098,23 +2162,41 @@ body.is-mobile .monster-whisper-text {
 }
 
 body.is-mobile .npc-dialogue {
-  bottom: calc(164px + var(--safe-bottom));
+  bottom: calc(242px + var(--safe-bottom));
   padding: 9px 13px;
   max-width: min(400px, calc(100vw - 24px));
+}
+
+body.is-mobile.mob-show-toolbar .npc-dialogue {
+  bottom: calc(282px + var(--safe-bottom));
 }
 
 body.is-mobile .npc-dialogue-text {
   font-size: 12px;
 }
 
-/* Mobile Driving Mode: split controls to left/center/right and hide walking controls */
+/* Mobile Seated & Driving Mode: ergonomic thumb clusters, zero overlap */
+body.is-mobile.is-seated #joystick-zone,
+body.is-mobile.is-seated #touch-actions,
 body.is-mobile.is-driving #joystick-zone,
 body.is-mobile.is-driving #touch-actions {
   display: none !important;
 }
 
-body.is-mobile.is-driving #prompt-stack {
-  bottom: calc(68px + var(--safe-bottom));
+body.is-mobile.is-seated #prompt-stack {
+  bottom: calc(24px + var(--safe-bottom));
+}
+
+body.is-mobile.is-seated.mob-show-toolbar #prompt-stack {
+  bottom: calc(60px + var(--safe-bottom));
+}
+
+body.is-mobile .veh-btn-key {
+  display: none;
+}
+
+body.is-mobile .veh-gas-arrow {
+  display: block;
 }
 
 body.is-mobile .vehicle-hud {
@@ -2134,16 +2216,33 @@ body.is-mobile .vehicle-hud {
 
 body.is-mobile .veh-top-row {
   position: fixed;
-  top: calc(40px + var(--safe-top));
+  top: calc(48px + var(--safe-top));
   left: 50%;
   transform: translateX(-50%);
   gap: 8px;
-  padding: 5px 10px;
+  padding: 4px 10px;
   border-radius: 999px;
   background: rgba(11, 16, 20, 0.84);
   border: 1px solid rgba(180, 192, 200, 0.28);
   backdrop-filter: blur(8px);
   max-width: calc(100vw - 20px);
+  pointer-events: none;
+}
+
+body.is-mobile.is-driving #mobile-vitals-pill {
+  margin-bottom: 44px;
+}
+
+body.is-mobile.is-driving #btn-mobile-menu {
+  margin-bottom: 40px;
+}
+
+body.is-mobile.is-driving .loop-toast {
+  top: calc(90px + var(--safe-top));
+}
+
+body.is-mobile.is-driving .monster-whisper {
+  top: calc(94px + var(--safe-top));
 }
 
 body.is-mobile #veh-speed {
@@ -2151,47 +2250,144 @@ body.is-mobile #veh-speed {
   min-width: 22px;
 }
 
-body.is-mobile .veh-fuel-box,
+body.is-mobile .veh-fuel-box {
+  min-width: 58px;
+  max-width: 82px;
+}
+
 body.is-mobile .veh-hp-box {
-  min-width: 68px;
+  min-width: 56px;
+  max-width: 86px;
 }
 
 body.is-mobile #veh-fuel-text,
 body.is-mobile #veh-hp-text {
   font-size: 8.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 body.is-mobile .veh-steer-group {
   position: fixed;
   left: calc(12px + var(--safe-left));
-  bottom: calc(16px + var(--safe-bottom));
+  bottom: calc(18px + var(--safe-bottom));
+  gap: 10px;
   pointer-events: auto;
+}
+
+body.is-mobile .veh-steer-btn {
+  width: 58px;
+  height: 56px;
+  padding: 0;
+  border-radius: 14px;
+  font-size: 18px;
 }
 
 body.is-mobile .veh-mid-group {
   position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: calc(16px + var(--safe-bottom));
+  left: calc(12px + var(--safe-left));
+  bottom: calc(84px + var(--safe-bottom));
+  transform: none;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(11, 16, 20, 0.72);
+  border: 1px solid rgba(180, 192, 200, 0.24);
+  backdrop-filter: blur(8px);
   pointer-events: auto;
+}
+
+body.is-mobile .veh-util-btn {
+  width: 38px;
+  height: 36px;
+  padding: 0;
+  border-radius: 9px;
+  font-size: 15px;
 }
 
 body.is-mobile .veh-pedal-group {
   position: fixed;
   right: calc(12px + var(--safe-right));
-  bottom: calc(16px + var(--safe-bottom));
+  bottom: calc(18px + var(--safe-bottom));
+  display: grid;
+  grid-template-columns: 58px 64px;
+  grid-template-rows: 42px 46px;
+  grid-template-areas:
+    "brake gas"
+    "rev gas";
+  gap: 8px;
   pointer-events: auto;
 }
 
-body.is-mobile.mob-show-toolbar .veh-steer-group,
-body.is-mobile.mob-show-toolbar .veh-mid-group,
-body.is-mobile.mob-show-toolbar .veh-pedal-group {
-  bottom: calc(54px + var(--safe-bottom));
+body.is-mobile #veh-btn-brake {
+  grid-area: brake;
 }
 
-body.is-mobile .veh-ctrl-btn {
-  padding: 9px 10px;
-  font-size: 10px;
+body.is-mobile #veh-btn-rev {
+  grid-area: rev;
+}
+
+body.is-mobile #veh-btn-gas {
+  grid-area: gas;
+  flex-direction: column;
+  gap: 3px;
+}
+
+body.is-mobile .veh-pedal-btn {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border-radius: 14px;
+  font-size: 11px;
+}
+
+body.is-mobile .veh-ctrl-btn:active,
+body.is-mobile .veh-ctrl-btn.active {
+  transform: scale(0.95);
+}
+
+body.is-mobile.is-vehicle-passenger .veh-mid-group {
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(16px + var(--safe-bottom));
+}
+
+body.is-mobile.is-vehicle-passenger.mob-show-toolbar .veh-mid-group {
+  bottom: calc(52px + var(--safe-bottom));
+}
+
+body.is-mobile.is-vehicle-passenger #prompt-stack {
+  bottom: calc(68px + var(--safe-bottom));
+}
+
+body.is-mobile.is-vehicle-passenger.mob-show-toolbar #prompt-stack {
+  bottom: calc(104px + var(--safe-bottom));
+}
+
+body.is-mobile.mob-show-toolbar .veh-steer-group,
+body.is-mobile.mob-show-toolbar .veh-pedal-group {
+  bottom: calc(52px + var(--safe-bottom));
+}
+
+body.is-mobile.mob-show-toolbar .veh-mid-group {
+  bottom: calc(118px + var(--safe-bottom));
+}
+
+body.is-mobile.is-driving #prompt-stack {
+  bottom: calc(140px + var(--safe-bottom));
+}
+
+body.is-mobile.is-driving.mob-show-toolbar #prompt-stack {
+  bottom: calc(174px + var(--safe-bottom));
+}
+
+body.is-mobile.is-driving .npc-dialogue {
+  bottom: calc(218px + var(--safe-bottom));
+}
+
+body.is-mobile.is-driving.mob-show-toolbar .npc-dialogue {
+  bottom: calc(252px + var(--safe-bottom));
 }
 
 /* Mobile Responsive Modals & Narrow Portrait Refinements */
@@ -2265,12 +2461,68 @@ body.is-mobile .veh-ctrl-btn {
     bottom: calc(54px + var(--safe-bottom));
   }
 
-  body.is-mobile.is-driving #prompt-stack {
-    bottom: calc(58px + var(--safe-bottom));
+  body.is-mobile.is-seated #prompt-stack {
+    bottom: calc(14px + var(--safe-bottom));
+  }
+
+  body.is-mobile.is-seated.mob-show-toolbar #prompt-stack {
+    bottom: calc(48px + var(--safe-bottom));
+  }
+
+  body.is-mobile .veh-steer-group {
+    bottom: calc(12px + var(--safe-bottom));
+    gap: 8px;
+  }
+
+  body.is-mobile .veh-steer-btn {
+    width: 62px;
+    height: 52px;
+  }
+
+  body.is-mobile .veh-pedal-group {
+    bottom: calc(12px + var(--safe-bottom));
+    grid-template-columns: 56px 62px;
+    grid-template-rows: 38px 42px;
+    gap: 6px;
+  }
+
+  body.is-mobile .veh-mid-group {
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(12px + var(--safe-bottom));
+  }
+
+  body.is-mobile.mob-show-toolbar .veh-steer-group,
+  body.is-mobile.mob-show-toolbar .veh-pedal-group,
+  body.is-mobile.mob-show-toolbar .veh-mid-group {
+    bottom: calc(46px + var(--safe-bottom));
+  }
+
+  body.is-mobile.is-driving #prompt-stack,
+  body.is-mobile.is-vehicle-passenger #prompt-stack {
+    bottom: calc(64px + var(--safe-bottom));
+    max-width: calc(100vw - 316px);
+  }
+
+  body.is-mobile.is-driving.mob-show-toolbar #prompt-stack,
+  body.is-mobile.is-vehicle-passenger.mob-show-toolbar #prompt-stack {
+    bottom: calc(98px + var(--safe-bottom));
   }
 
   body.is-mobile .npc-dialogue {
-    bottom: calc(64px + var(--safe-bottom));
+    bottom: calc(102px + var(--safe-bottom));
+  }
+
+  body.is-mobile.mob-show-toolbar .npc-dialogue {
+    bottom: calc(140px + var(--safe-bottom));
+  }
+
+  body.is-mobile.is-driving .npc-dialogue {
+    bottom: calc(134px + var(--safe-bottom));
+  }
+
+  body.is-mobile.is-driving.mob-show-toolbar .npc-dialogue {
+    bottom: calc(168px + var(--safe-bottom));
   }
 
   .modal-body {
@@ -2551,6 +2803,25 @@ body.is-mobile .veh-ctrl-btn {
 body.is-mobile .story-banner {
   top: calc(44px + var(--safe-top));
   padding: 7px 12px;
+}
+body.is-mobile.is-driving .story-banner {
+  top: calc(90px + var(--safe-top));
+}
+@media (max-height: 500px) and (min-width: 620px) {
+  body.is-mobile .veh-top-row {
+    top: calc(8px + var(--safe-top));
+  }
+  body.is-mobile.is-driving #mobile-vitals-pill,
+  body.is-mobile.is-driving #btn-mobile-menu {
+    margin-bottom: 0;
+  }
+  body.is-mobile.is-driving .loop-toast,
+  body.is-mobile.is-driving .story-banner {
+    top: calc(48px + var(--safe-top));
+  }
+  body.is-mobile.is-driving .monster-whisper {
+    top: calc(52px + var(--safe-top));
+  }
 }
 
 .story-tabs {

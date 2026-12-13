@@ -30,7 +30,7 @@ export class PlayerController {
     this._buildColliderGrid();
 
     this.isTouchDevice =
-      'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 820;
+      'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 920;
 
     this.mode = 'walk'; // 'walk' | 'drone' | 'aerial'
     this.viewPerspective = 'third'; // 'third' | 'first'
@@ -365,15 +365,26 @@ export class PlayerController {
     }
   }
 
+  _syncSeatBodyClasses(seatState = this.seatedVehicle) {
+    if (typeof document === 'undefined') return;
+    const isSeated = Boolean(seatState?.currentSeat);
+    const isDriver = Boolean(seatState?.vehicleDriver && seatState?.currentSeat?.isDriver);
+    const isPassengerVehicle = Boolean(
+      !isDriver && isSeated && seatState?.vehicleGroup && seatState?.seats?.length > 1
+    );
+    document.body.classList.toggle('is-seated', isSeated);
+    document.body.classList.toggle('is-driving', isDriver);
+    document.body.classList.toggle('is-vehicle-passenger', isPassengerVehicle);
+    document.getElementById('veh-btn-lights')?.classList.toggle(
+      'active',
+      Boolean(seatState?.vehicleLights?.isOn?.())
+    );
+  }
+
   enterSeat(seatState) {
     this._resetTouchInputs();
     this.seatedVehicle = seatState;
-    if (typeof document !== 'undefined') {
-      document.body.classList.toggle(
-        'is-driving',
-        Boolean(seatState?.vehicleDriver && seatState?.currentSeat?.isDriver)
-      );
-    }
+    this._syncSeatBodyClasses(seatState);
     const seat = seatState.currentSeat;
     this.pos.copy(seat.eyePos);
     this.logicalFootY = seat.exitPos ? seat.exitPos.y : seat.eyePos.y - 1.25;
@@ -401,12 +412,7 @@ export class PlayerController {
     const nextIdx = (this.seatedVehicle.seatIndex + 1) % seats.length;
     this.seatedVehicle.seatIndex = nextIdx;
     this.seatedVehicle.currentSeat = seats[nextIdx];
-    if (typeof document !== 'undefined') {
-      document.body.classList.toggle(
-        'is-driving',
-        Boolean(this.seatedVehicle.vehicleDriver && this.seatedVehicle.currentSeat?.isDriver)
-      );
-    }
+    this._syncSeatBodyClasses(this.seatedVehicle);
     this.pos.copy(seats[nextIdx].eyePos);
     this._updateControlVisibility();
     this._syncCamera();
@@ -432,7 +438,9 @@ export class PlayerController {
     const vehRotY = drvSt ? drvSt.rotY : (this.seatedVehicle.vehicleGroup?.rotation?.y ?? 0);
     this.seatedVehicle.vehicleLights?.setInteriorGlow?.(false);
     this.seatedVehicle = null;
-    if (typeof document !== 'undefined') document.body.classList.remove('is-driving');
+    if (typeof document !== 'undefined') {
+      document.body.classList.remove('is-driving', 'is-seated', 'is-vehicle-passenger');
+    }
     if (seat?.exitPos) {
       let ex = seat.exitPos.x;
       let ez = seat.exitPos.z;
@@ -474,7 +482,9 @@ export class PlayerController {
     if (mode === this.mode) return;
     this._resetTouchInputs();
     if (this.seatedVehicle) this.exitSeat();
-    if (typeof document !== 'undefined') document.body.classList.remove('is-driving');
+    if (typeof document !== 'undefined') {
+      document.body.classList.remove('is-driving', 'is-seated', 'is-vehicle-passenger');
+    }
     if (document.pointerLockElement === this.canvas) {
       document.exitPointerLock();
     }
@@ -729,6 +739,12 @@ export class PlayerController {
         }
       });
     }
+
+    window.addEventListener('resize', () => {
+      this.isTouchDevice =
+        'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 920;
+      this._updateControlVisibility();
+    });
 
     // Desktop Mouse + Pointer Lock
     this.canvas.addEventListener('mousedown', (e) => {
@@ -1041,49 +1057,76 @@ export class PlayerController {
       });
     }
 
-    // Bind On-Screen Driving Control Buttons (Multi-touch Pointer events -> 100% reliable on Mouse & Touch!)
-    const releaseVehPointer = (pointerId) => {
-      const info = this._activeVehPointers.get(pointerId);
-      if (!info) return;
-      this._activeVehPointers.delete(pointerId);
-      let stillHeld = false;
-      for (const v of this._activeVehPointers.values()) {
-        if (v.key === info.key) {
-          stillHeld = true;
-          break;
-        }
+    // Bind On-Screen Driving Control Buttons (Multi-touch Pointer events + thumb-slide steering/pedals!)
+    const vehHudEl = document.getElementById('vehicle-hud');
+    vehHudEl?.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    const holdButtons = [
+      { id: 'veh-btn-left', key: 'left', group: 'steer' },
+      { id: 'veh-btn-right', key: 'right', group: 'steer' },
+      { id: 'veh-btn-gas', key: 'gas', group: 'pedal' },
+      { id: 'veh-btn-rev', key: 'rev', group: 'pedal' },
+      { id: 'veh-btn-brake', key: 'brake', group: 'pedal' },
+    ];
+    const holdMap = new Map();
+
+    const recomputeVehInputs = () => {
+      for (const def of holdButtons) {
+        this.vehInput[def.key] = false;
+        holdMap.get(def.id)?.el?.classList.remove('active');
       }
-      if (!stillHeld) {
-        this.vehInput[info.key] = false;
-        info.el?.classList.remove('active');
+      for (const info of this._activeVehPointers.values()) {
+        this.vehInput[info.key] = true;
+        info.el?.classList.add('active');
       }
     };
-    const bindHold = (id, key) => {
+
+    const releaseVehPointer = (pointerId) => {
+      if (!this._activeVehPointers.has(pointerId)) return;
+      this._activeVehPointers.delete(pointerId);
+      recomputeVehInputs();
+    };
+
+    const bindHold = (id, key, group) => {
       const el = document.getElementById(id);
       if (!el) return;
+      holdMap.set(id, { id, key, group, el });
       const setOn = (e) => {
         e.preventDefault();
         e.stopPropagation();
         el.setPointerCapture?.(e.pointerId);
-        this._activeVehPointers.set(e.pointerId, { key, el });
-        this.vehInput[key] = true;
-        el.classList.add('active');
+        this._activeVehPointers.set(e.pointerId, { key, el, group });
+        recomputeVehInputs();
+      };
+      const onMove = (e) => {
+        const active = this._activeVehPointers.get(e.pointerId);
+        if (!active) return;
+        const hoveredBtn = document.elementFromPoint(e.clientX, e.clientY)?.closest('.veh-ctrl-btn');
+        if (!hoveredBtn) return;
+        const targetDef = holdMap.get(hoveredBtn.id);
+        if (targetDef && targetDef.group === active.group && targetDef.key !== active.key) {
+          this._activeVehPointers.set(e.pointerId, {
+            key: targetDef.key,
+            el: targetDef.el,
+            group: targetDef.group,
+          });
+          recomputeVehInputs();
+        }
       };
       const setOff = (e) => {
         releaseVehPointer(e.pointerId);
       };
       el.addEventListener('pointerdown', setOn);
+      el.addEventListener('pointermove', onMove);
       el.addEventListener('pointerup', setOff);
       el.addEventListener('pointercancel', setOff);
       el.addEventListener('lostpointercapture', setOff);
     };
     window.addEventListener('pointerup', (e) => releaseVehPointer(e.pointerId));
     window.addEventListener('pointercancel', (e) => releaseVehPointer(e.pointerId));
-    bindHold('veh-btn-gas', 'gas');
-    bindHold('veh-btn-rev', 'rev');
-    bindHold('veh-btn-left', 'left');
-    bindHold('veh-btn-right', 'right');
-    bindHold('veh-btn-brake', 'brake');
+    for (const def of holdButtons) {
+      bindHold(def.id, def.key, def.group);
+    }
     const vehHornBtn = document.getElementById('veh-btn-horn');
     if (vehHornBtn) {
       let lastHornTouch = 0;
@@ -1730,15 +1773,31 @@ export class PlayerController {
 
   _updateVehicleHUD(driveState) {
     const hud = document.getElementById('vehicle-hud');
+    const isSeated = Boolean(this.seatedVehicle?.currentSeat);
+    const isPassengerVehicle = Boolean(
+      !driveState &&
+        isSeated &&
+        this.seatedVehicle?.vehicleGroup &&
+        this.seatedVehicle?.seats?.length > 1
+    );
     if (typeof document !== 'undefined') {
+      document.body.classList.toggle('is-seated', isSeated);
       document.body.classList.toggle('is-driving', Boolean(driveState));
+      document.body.classList.toggle('is-vehicle-passenger', isPassengerVehicle);
     }
     if (!hud) return;
-    if (!driveState) {
+    if (!driveState && !isPassengerVehicle) {
       hud.classList.add('hidden');
+      hud.classList.remove('passenger-only');
       return;
     }
     hud.classList.remove('hidden');
+    hud.classList.toggle('passenger-only', isPassengerVehicle);
+    document.getElementById('veh-btn-lights')?.classList.toggle(
+      'active',
+      Boolean(this.seatedVehicle?.vehicleLights?.isOn?.())
+    );
+    if (!driveState) return;
     const kmh = Math.round(Math.abs(driveState.speed) * 3.6);
     const speedEl = document.getElementById('veh-speed');
     const gearEl = document.getElementById('veh-gear');

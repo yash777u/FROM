@@ -392,6 +392,7 @@ export class TownHUD {
     this.controller.onFlashlightChange = (on) => {
       lightBtn.classList.toggle('active', on);
       document.getElementById('touch-light')?.classList.toggle('active', on);
+      document.getElementById('veh-btn-lights')?.classList.toggle('active', on);
     };
 
     // Floating 3D Landmark Pins toggle

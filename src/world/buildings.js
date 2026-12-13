@@ -274,7 +274,7 @@ export function buildTownLandmarks(textures) {
       if (barn.update) updatables.push((dt) => barn.update(dt));
       continue;
     } else if (lm.kind === 'clinic') {
-      // Exact Enterable FROM Series Clinic (Elementary/High School + Auditorium Ward + Underground Basement)
+      // AAA Blender Clinic (Elementary/High School + Auditorium Ward + Underground Basement + Ambulance #45)
       const clinic = buildExactClinic(lm, baseY, textures);
       group.add(clinic.root);
       colliders.push(...clinic.colliders);
@@ -282,7 +282,8 @@ export function buildTownLandmarks(textures) {
       floorZones.push(...clinic.floorZones);
       if (clinic.signGlowMats) signGlowMats.push(...clinic.signGlowMats);
       if (clinic.warmLightAnchor) warmLightAnchors.push(clinic.warmLightAnchor);
-      if (clinic.update) updatables.push((dt) => clinic.update(dt));
+      if (clinic.loadPromise) readyPromises.push(clinic.loadPromise);
+      if (clinic.update) updatables.push((dt, timeMode, camPos) => clinic.update(dt, timeMode, camPos));
       continue;
     } else if (lm.kind === 'bus') {
       // Exact Enterable Grand Rapids Runner Coach Bus (Randall's Bus)
