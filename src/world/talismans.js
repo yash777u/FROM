@@ -149,6 +149,7 @@ export class TalismanManager {
     this.scene.add(this.root);
 
     this.countEl = document.getElementById('talisman-count');
+    this.mobileCountEl = document.getElementById('mobile-talisman-count');
     this.promptBtn = document.getElementById('talisman-prompt');
     this.promptText = document.getElementById('talisman-prompt-text');
 
@@ -177,9 +178,21 @@ export class TalismanManager {
     this.gateSlots = [];
     for (let i = 0; i < allDoors.length; i++) {
       const d = allDoors[i];
-      if (!d.worldPos || d.isVehicleSeat) continue;
+      if (
+        !d?.worldPos ||
+        d.isVehicleSeat ||
+        d.isLightSwitch ||
+        d.isCurtain ||
+        d.isPortal ||
+        d.isBed ||
+        d.isNpc ||
+        d.isWeapon ||
+        d.isCorpse
+      ) {
+        continue;
+      }
       const lbl = (d.label || '').toLowerCase();
-      if (lbl.includes('curtain') || lbl.includes('radio')) continue;
+      if (/curtain|radio|drawer|cabinet|dresser|desk|chest|light|switch/i.test(lbl)) continue;
 
       const isColonyMainGate = d.id === 'colony_main_front_door';
       const slotPos = d.worldPos.clone();
@@ -265,7 +278,14 @@ export class TalismanManager {
 
   _bindEvents() {
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'KeyT' && this.controller?.active && !this.controller.modalOpen) {
+      if (e.repeat) return;
+      if (
+        e.code === 'KeyT' &&
+        this.controller?.active &&
+        !this.controller.modalOpen &&
+        !this.controller.isDead &&
+        !this.controller.cutsceneActive
+      ) {
         this.performAction();
       }
     });
@@ -283,7 +303,7 @@ export class TalismanManager {
       );
       this.promptBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (performance.now() - lastTouch < 450) return;
+        if (performance.now() - lastTouch < 750) return;
         this.performAction();
       });
     }
@@ -292,6 +312,9 @@ export class TalismanManager {
   _syncHUD() {
     if (this.countEl) {
       this.countEl.textContent = `${this.inventoryCount}`;
+    }
+    if (this.mobileCountEl) {
+      this.mobileCountEl.textContent = `${this.inventoryCount}`;
     }
   }
 
@@ -322,10 +345,15 @@ export class TalismanManager {
     } else if (act.type === 'hang_car' && this.inventoryCount > 0) {
       const vg = act.target;
       vg.userData.hasCarTalisman = true;
+      const isTruck = (vg.name || '').toLowerCase().includes('truck');
       if (!vg.userData.carTalismanMesh) {
         const m = createTalismanMesh(true);
-        // Hang right from rearview mirror / upper center windshield inside car!
-        m.position.set(0, 1.32, 0.48);
+        // Hang right beneath rearview mirror / upper center windshield inside car or truck!
+        if (isTruck) {
+          m.position.set(0, 1.62, 0.5);
+        } else {
+          m.position.set(0, 1.24, 0.6);
+        }
         m.scale.setScalar(0.75);
         m.userData.isTalisman = true;
         vg.add(m);

@@ -113,6 +113,10 @@ async function initWorld() {
   setProgress(76, 'Constructing 24 canonical town landmarks…');
   await nextFrame();
   const landmarks = buildTownLandmarks(textures);
+  if (landmarks.readyPromises?.length) {
+    setProgress(82, 'Loading high-detail Diner asset…');
+    await Promise.allSettled(landmarks.readyPromises);
+  }
   scene.add(landmarks.group);
 
   // Extract all 27 per-building PointLights into a virtual list so ONLY the fixed 2-3 light pool
@@ -183,9 +187,10 @@ async function initWorld() {
     talismans,
     landmarks.colliders,
     landmarks.floorZones,
-    underground.portals
+    underground.portals,
+    landmarks.doors
   );
-  const npcs = new TownNPCManager(scene, landmarks.doors, landmarks.colliders);
+  const npcs = new TownNPCManager(scene, landmarks.doors, landmarks.colliders, landmarks.floorZones);
   const beds = new BedManager(landmarks.doors, atmosphere, talismans, monsters);
   const weapons = new WeaponManager(scene, landmarks.doors, controller, monsters, npcs, corpses);
 

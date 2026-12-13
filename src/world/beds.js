@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { getTerrainHeight } from './terrain.js';
+import { getLandmarkBaseHeight, getTerrainHeight } from './terrain.js';
 import { triggerFromLoopEffect } from './fromLoop.js';
 
 /**
- * Interactive Beds across Fromville:
+ * Interactive Beds across Fromville (aligned with real indoor bed meshes):
  * - Safe Sleep (Daytime OR Nighttime inside a Talisman-protected, closed shelter):
  *   fades screen & automatically skips the night to 06:15 AM Dawn, restoring HP & Stamina!
  * - Unsafe Sleep (Nighttime without a Talisman or with door left wide open):
@@ -11,14 +11,15 @@ import { triggerFromLoopEffect } from './fromLoop.js';
  *   its horrifying FROM monster face and triggers the Horror Grab & Eating sequence!
  */
 const BED_SPOTS = [
-  { label: 'Colony House Ground Bed', x: -35, yOff: 1.0, z: -151 },
-  { label: 'Colony House Upper Room (Ellis & Fatima)', x: -24, yOff: 8.6, z: -151 },
-  { label: 'Clinic Ward Bed', x: 109, yOff: 1.0, z: -102 },
-  { label: 'Clinic Basement Cot', x: 111, yOff: -2.8, z: -110 },
-  { label: 'Post Office Sheriff Cot', x: 13, yOff: 1.0, z: 81 },
-  { label: "Randall's Bus Bunk", x: -49, yOff: 1.6, z: 48 },
-  { label: 'Town House Bed (North)', x: -28, yOff: 1.0, z: 96 },
-  { label: 'Town House Bed (East)', x: 44, yOff: 1.0, z: 92 },
+  { label: 'Colony House 2F Bedroom Bed', lmId: 'colony_house', x: -53.5, yOff: 5.3, z: -147.2 },
+  { label: 'Colony House Moon Suite Bed', lmId: 'colony_house', x: -38.45, yOff: 5.3, z: -139.45 },
+  { label: 'Colony House 3F Loft Bed', lmId: 'colony_house', x: -39.15, yOff: 9.1, z: -148.15 },
+  { label: 'Clinic Ward Bed', lmId: 'clinic', x: 116.16, yOff: 1.45, z: -92.15 },
+  { label: 'Clinic Basement Cot', lmId: 'clinic', x: 111.7, yOff: -2.1, z: -114.72 },
+  { label: 'Post Office Cell Cot', lmId: 'post_office', x: 26.55, yOff: 0.95, z: 90.28 },
+  { label: "Grand Rapids Bus Bunk", lmId: 'bus', x: 1.8, yOff: 1.65, z: 96.8 },
+  { label: "Matthews' House Upstairs Bed", lmId: 'matthews_house', x: -30.8, yOff: 4.5, z: 88.85 },
+  { label: "Liu's House Upstairs Bed", lmId: 'liu_house', x: 28.8, yOff: 4.5, z: 44.15 },
 ];
 
 export class BedManager {
@@ -32,10 +33,11 @@ export class BedManager {
 
     for (let i = 0; i < BED_SPOTS.length; i++) {
       const b = BED_SPOTS[i];
-      const baseY = getTerrainHeight(b.x, b.z);
+      const baseY = b.lmId ? getLandmarkBaseHeight(b.lmId) : getTerrainHeight(b.x, b.z);
       const worldPos = new THREE.Vector3(b.x, baseY + b.yOff, b.z);
       const interactable = {
         isBed: true,
+        maxRange: 2.35,
         label: b.label,
         worldPos,
         getPromptText: () => {
@@ -58,12 +60,30 @@ export class BedManager {
     const hasTalisman = this.talismans?.hasTalismanNear?.(bed.x, bed.z, 28) ?? false;
     if (!hasTalisman) return false;
 
-    // 2. Check if any exterior door belonging to this building (within 18m) was left wide open
+    // 2. Check if any exterior door belonging to this building (within 15m) was left wide open
     if (Array.isArray(this.doorsList)) {
       for (let i = 0; i < this.doorsList.length; i++) {
         const d = this.doorsList[i];
-        if (!d || d.isBed || d.isNpc || d.isSeat || d.isCorpse || d.isWeapon || d.isTalisman || !d.worldPos) continue;
-        if (d.isOpen && Math.hypot(d.worldPos.x - bed.x, d.worldPos.z - bed.z) < 18) {
+        if (
+          !d ||
+          d.isBed ||
+          d.isNpc ||
+          d.isVehicleSeat ||
+          d.isSeat ||
+          d.isCorpse ||
+          d.isWeapon ||
+          d.isTalisman ||
+          d.isLightSwitch ||
+          d.isCurtain ||
+          d.isPortal ||
+          !d.worldPos
+        ) {
+          continue;
+        }
+        if (/curtain|drawer|cabinet|dresser|desk|chest|radio|light|switch|cell|bedroom|bathroom|closet|interior|attic|loft|storage|bath/i.test(d.label || '')) {
+          continue;
+        }
+        if (d.isOpen && Math.hypot(d.worldPos.x - bed.x, d.worldPos.z - bed.z) < 15) {
           return false;
         }
       }
@@ -73,6 +93,9 @@ export class BedManager {
 
   trySleep(bed, controller) {
     if (this.sleeping || !controller || controller.isDead || controller.horrorGrab) return;
+    if (controller.seatedVehicle) controller.exitSeat();
+    controller._resetTouchInputs?.();
+    controller.keys?.clear?.();
     const clk = this.atmosphere?.getClockState?.();
     const isDark = !!(clk?.isNight || clk?.isDusk);
     const isSafe = !isDark || this._isBedSafeAtNight(bed);

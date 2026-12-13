@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getTerrainHeight } from './terrain.js';
+import { getLandmarkBaseHeight, getTerrainHeight } from './terrain.js';
 import { triggerFromLoopEffect } from './fromLoop.js';
 
 const WEAPON_SPAWNS = [
@@ -7,13 +7,14 @@ const WEAPON_SPAWNS = [
     id: 'revolver',
     name: "Boyd's Revolver",
     shortName: 'Revolver',
+    lmId: 'post_office',
     damage: 38,
     range: 50,
     cooldown: 0.42,
     bonusAmmo: 12,
-    x: 13.2,
-    yOff: 1.05,
-    z: 79.4,
+    x: 30.35,
+    yOff: 1.38,
+    z: 86.0,
     color: 0x3b3d42,
     length: 0.34,
   },
@@ -21,13 +22,14 @@ const WEAPON_SPAWNS = [
     id: 'shotgun',
     name: "Donna's Shotgun",
     shortName: 'Shotgun',
+    lmId: 'colony_house',
     damage: 68,
     range: 26,
     cooldown: 0.85,
     bonusAmmo: 8,
-    x: -31.5,
-    yOff: 1.05,
-    z: -146.2,
+    x: -41.8,
+    yOff: 1.75,
+    z: -145.5,
     color: 0x4c3222,
     length: 0.92,
   },
@@ -35,13 +37,14 @@ const WEAPON_SPAWNS = [
     id: 'rifle',
     name: 'Hunting Rifle',
     shortName: 'Rifle',
+    lmId: 'barn',
     damage: 56,
     range: 85,
     cooldown: 0.72,
     bonusAmmo: 10,
-    x: 101.8,
-    yOff: 1.05,
-    z: 56.5,
+    x: 129.5,
+    yOff: 1.15,
+    z: 89.5,
     color: 0x5c3e26,
     length: 1.02,
   },
@@ -49,25 +52,26 @@ const WEAPON_SPAWNS = [
     id: 'pistol',
     name: '9mm Pistol',
     shortName: '9mm Pistol',
+    lmId: 'clinic',
     damage: 28,
     range: 44,
     cooldown: 0.28,
     bonusAmmo: 14,
-    x: 106.5,
-    yOff: 1.05,
-    z: -103.5,
+    x: 107.0,
+    yOff: 1.85,
+    z: -99.5,
     color: 0x222428,
     length: 0.28,
   },
 ];
 
 const AMMO_SPAWNS = [
-  { label: 'Post Office Ammo Box', x: 11.2, yOff: 0.85, z: 77.5, amount: 15 },
-  { label: 'Colony House Ammo Box', x: -34.2, yOff: 0.85, z: -148.0, amount: 15 },
-  { label: 'Diner Storage Ammo', x: -48.5, yOff: 0.85, z: 85.2, amount: 15 },
-  { label: 'Clinic Basement Ammo', x: 109.2, yOff: -2.9, z: -108.5, amount: 15 },
-  { label: 'Barn Loft Ammo Box', x: 104.5, yOff: 0.85, z: 54.0, amount: 15 },
-  { label: 'Scrapyard Ammo Crate', x: 26.0, yOff: 0.55, z: 186.0, amount: 18 },
+  { label: 'Post Office Ammo Box', lmId: 'post_office', x: 35.2, yOff: 0.95, z: 82.4, amount: 15 },
+  { label: 'Colony House Ammo Box', lmId: 'colony_house', x: -41.2, yOff: 1.15, z: -142.8, amount: 15 },
+  { label: 'Diner Storage Ammo', lmId: 'diner', x: -52.0, yOff: 1.25, z: 90.8, amount: 15 },
+  { label: 'Clinic Basement Ammo', lmId: 'clinic', x: 110.4, yOff: -2.0, z: -100.5, amount: 15 },
+  { label: 'Barn Ammo Box', lmId: 'barn', x: 130.5, yOff: 0.85, z: 95.0, amount: 15 },
+  { label: 'Scrapyard Ammo Crate', lmId: 'car_graveyard', x: 140.0, yOff: 0.55, z: 189.0, amount: 18 },
 ];
 
 function createWeaponMesh(spec) {
@@ -128,6 +132,8 @@ export class WeaponManager {
     this._toTarget = new THREE.Vector3();
     this._muzzleTimer = 0;
     this._recoilAmt = 0;
+    this._crosshairEl =
+      typeof document !== 'undefined' ? document.getElementById('weapon-crosshair') : null;
 
     this._buildHeldViewmodel();
     this._spawnWorldItems();
@@ -176,7 +182,7 @@ export class WeaponManager {
   _spawnWorldItems() {
     for (let i = 0; i < WEAPON_SPAWNS.length; i++) {
       const spec = WEAPON_SPAWNS[i];
-      const baseY = getTerrainHeight(spec.x, spec.z);
+      const baseY = spec.lmId ? getLandmarkBaseHeight(spec.lmId) : getTerrainHeight(spec.x, spec.z);
       const wy = baseY + spec.yOff;
       const mesh = createWeaponMesh(spec);
       mesh.position.set(spec.x, wy, spec.z);
@@ -207,7 +213,7 @@ export class WeaponManager {
 
     for (let i = 0; i < AMMO_SPAWNS.length; i++) {
       const a = AMMO_SPAWNS[i];
-      const baseY = getTerrainHeight(a.x, a.z);
+      const baseY = a.lmId ? getLandmarkBaseHeight(a.lmId) : getTerrainHeight(a.x, a.z);
       const wy = baseY + a.yOff;
       const mesh = createAmmoBoxMesh();
       mesh.position.set(a.x, wy, a.z);
@@ -323,6 +329,7 @@ export class WeaponManager {
       this.controller.cutsceneActive ||
       this.controller.hypnotized ||
       this.controller.horrorGrab ||
+      this.controller.seatedVehicle ||
       this.controller.modalOpen ||
       this.controller.mode !== 'walk'
     ) {
@@ -356,6 +363,7 @@ export class WeaponManager {
 
     let bestCreature = null;
     let bestDist = weapon.range;
+    const footY = this.controller.logicalFootY ?? origin.y - 1.72;
     const creatures = this.monsters?.creatures || [];
     for (let i = 0; i < creatures.length; i++) {
       const c = creatures[i];
@@ -367,6 +375,7 @@ export class WeaponManager {
       const perpSq = this._toTarget.lengthSq() - proj * proj;
       const hitRad = weapon.id === 'shotgun' ? 1.35 : 0.78;
       if (perpSq <= hitRad * hitRad) {
+        if (this.controller.isRayBlockedByWall?.(origin.x, origin.z, c.x, c.z, footY)) continue;
         bestDist = proj;
         bestCreature = c;
       }
@@ -398,6 +407,7 @@ export class WeaponManager {
       if (proj < 0.5 || proj > weapon.range) continue;
       const perpSq = this._toTarget.lengthSq() - proj * proj;
       if (perpSq <= 0.72 * 0.72) {
+        if (this.controller.isRayBlockedByWall?.(origin.x, origin.z, n.x, n.z, footY)) continue;
         this.npcs.killNpc(n, `Shot with ${weapon.shortName}`, this.corpses, origin);
         return { fired: true, hit: true, killed: true, name: n.spec.name, human: true };
       }
@@ -412,7 +422,10 @@ export class WeaponManager {
       if (!this.controller?.active || this.controller.modalOpen) return;
       if (e.code === 'Digit4') this.selectSlot(0);
       else if (e.code === 'Digit5') this.selectSlot(1);
-      else if (e.code === 'KeyG') this.fire();
+      else if (e.code === 'KeyG') {
+        if (e.repeat) return;
+        this.fire();
+      }
     });
 
     // Left-Click on canvas fires equipped weapon (instant when pointer-locked, or clean non-drag click!)
@@ -443,17 +456,20 @@ export class WeaponManager {
     document.getElementById('btn-fire-weapon')?.addEventListener('click', () => this.fire());
     const touchFire = document.getElementById('touch-fire');
     if (touchFire) {
+      let lastFireTouch = 0;
       touchFire.addEventListener(
         'touchstart',
         (e) => {
           e.preventDefault();
           e.stopPropagation();
+          lastFireTouch = performance.now();
           this.fire();
         },
         { passive: false }
       );
       touchFire.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (performance.now() - lastFireTouch < 750) return;
         this.fire();
       });
     }
@@ -494,21 +510,25 @@ export class WeaponManager {
     }
 
     // Show & animate 3D held Revolver/Weapon in hand when equipped and walking!
+    const w = this.getActiveWeapon();
+    const showGun =
+      !!w &&
+      this.controller?.active &&
+      !this.controller.isDead &&
+      !this.controller.cutsceneActive &&
+      !this.controller.seatedVehicle &&
+      this.controller.mode === 'walk';
     if (this.heldGroup) {
-      const w = this.getActiveWeapon();
-      const showGun =
-        !!w &&
-        this.controller?.active &&
-        !this.controller.isDead &&
-        !this.controller.cutsceneActive &&
-        !this.controller.seatedVehicle &&
-        this.controller.mode === 'walk';
       this.heldGroup.visible = showGun;
       if (showGun) {
         const bob = Math.sin(elapsed * 7) * (this.controller.currentMoveSpeed > 0.4 ? 0.012 : 0.002);
         this.heldGroup.position.set(0.28, -0.24 + bob + this._recoilAmt * 0.25, -0.46 + this._recoilAmt);
         this.heldGroup.rotation.x = this._recoilAmt * 2.2;
       }
+    }
+    const crosshair = this._crosshairEl || (typeof document !== 'undefined' ? document.getElementById('weapon-crosshair') : null);
+    if (crosshair) {
+      crosshair.classList.toggle('hidden', !(showGun && !this.controller?.modalOpen));
     }
 
     // Gentle hover/spin on uncollected weapon pickups so they're easy to spot in Colony House / Boyd's Office!

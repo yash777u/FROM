@@ -11,14 +11,22 @@ export function resolveEntityCollisions(x, z, y, radius, colliders) {
   let rz = z;
   let hit = false;
 
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < 3; pass++) {
     for (let i = 0; i < colliders.length; i++) {
       const c = colliders[i];
-      if (!c || c.active === false) continue;
-      if (c.minY !== undefined && y + 1.75 <= c.minY) continue;
-      if (c.maxY !== undefined && y >= c.maxY - 0.15) continue;
+      if (!c) continue;
+      if (typeof c.active === 'function') {
+        if (!c.active()) continue;
+      } else if (c.active === false) {
+        continue;
+      }
+      if (c.minY !== undefined && y + 0.85 < c.minY) continue;
+      const effMaxY = c.surfTopY !== undefined ? c.surfTopY - 0.14 : c.maxY;
+      if (effMaxY !== undefined && y > effMaxY) continue;
 
-      const hasRot = (c.cos !== undefined && c.sin !== undefined) || (c.rotY !== undefined && c.rotY !== 0);
+      const hx = Math.max(0.14, c.hx) + radius;
+      const hz = Math.max(0.14, c.hz) + radius;
+      const hasRot = (c.cos !== undefined && c.sin !== undefined) || (c.rotY !== undefined && Math.abs(c.rotY) > 0.01);
       if (hasRot) {
         // Rotated OBB (Bus, Clinic, rotated houses, AND parked/moving vehicles!)
         const cos = c.cos !== undefined ? c.cos : Math.cos(c.rotY);
@@ -27,8 +35,8 @@ export function resolveEntityCollisions(x, z, y, radius, colliders) {
         const dz = rz - c.z;
         const lx = dx * cos - dz * sin;
         const lz = dx * sin + dz * cos;
-        const ox = c.hx + radius - Math.abs(lx);
-        const oz = c.hz + radius - Math.abs(lz);
+        const ox = hx - Math.abs(lx);
+        const oz = hz - Math.abs(lz);
         if (ox > 0 && oz > 0) {
           hit = true;
           let nlx = lx;
@@ -41,8 +49,8 @@ export function resolveEntityCollisions(x, z, y, radius, colliders) {
       } else {
         const dx = rx - c.x;
         const dz = rz - c.z;
-        const ox = c.hx + radius - Math.abs(dx);
-        const oz = c.hz + radius - Math.abs(dz);
+        const ox = hx - Math.abs(dx);
+        const oz = hz - Math.abs(dz);
         if (ox > 0 && oz > 0) {
           hit = true;
           if (ox < oz) rx += dx >= 0 ? ox : -ox;
@@ -52,6 +60,71 @@ export function resolveEntityCollisions(x, z, y, radius, colliders) {
     }
   }
   return { x: rx, z: rz, hit };
+}
+
+/**
+ * Sub-stepped entity movement with solid wall collision so fast NPCs or monsters
+ * can never tunnel through thin 0.16m-0.24m exterior or interior walls.
+ */
+export function moveEntityWithCollisions(fromX, fromZ, toX, toZ, footY, radius, colliders) {
+  const dx = toX - fromX;
+  const dz = toZ - fromZ;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 1e-5) {
+    return resolveEntityCollisions(toX, toZ, footY, radius, colliders);
+  }
+  const steps = Math.max(1, Math.ceil(dist / 0.15));
+  const stepDx = dx / steps;
+  const stepDz = dz / steps;
+  let rx = fromX;
+  let rz = fromZ;
+  let anyHit = false;
+  for (let s = 0; s < steps; s++) {
+    const res = resolveEntityCollisions(rx + stepDx, rz + stepDz, footY, radius, colliders);
+    rx = res.x;
+    rz = res.z;
+    if (res.hit) anyHit = true;
+  }
+  return { x: rx, z: rz, hit: anyHit };
+}
+
+/**
+ * Computes walkable floor height (porch stairs, building interior floors, terrain)
+ * for NPCs and Monsters so they stand cleanly ON floors rather than clipping below them.
+ */
+export function getEntityFloorHeight(x, z, currentY, floorZones, getTerrainHeightFn) {
+  let terrainSuppressed = false;
+  const candidates = [];
+  if (floorZones && floorZones.length) {
+    for (let i = 0; i < floorZones.length; i++) {
+      const zone = floorZones[i];
+      if (!zone || typeof zone.containsAndHeight !== 'function') continue;
+      if (zone.isCave && currentY > -1.5) continue;
+      if (!terrainSuppressed && zone.suppressesTerrain && zone.suppressesTerrain(x, z)) {
+        terrainSuppressed = true;
+      }
+      const res = zone.containsAndHeight(x, z);
+      if (Array.isArray(res)) {
+        for (let k = 0; k < res.length; k++) {
+          if (res[k] !== null) candidates.push(res[k]);
+        }
+      } else if (res !== null) {
+        candidates.push(res);
+      }
+    }
+  }
+  if (!terrainSuppressed || candidates.length === 0) {
+    candidates.push(getTerrainHeightFn(x, z));
+  }
+  const maxStepUp = currentY + 1.25;
+  let best = -Infinity;
+  for (let i = 0; i < candidates.length; i++) {
+    const h = candidates[i];
+    if (h <= maxStepUp && h > best) {
+      best = h;
+    }
+  }
+  return best > -Infinity ? best : Math.min(...candidates);
 }
 
 /**

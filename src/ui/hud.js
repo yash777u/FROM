@@ -199,6 +199,7 @@ export class TownHUD {
     this.compassEl = document.getElementById('compass-strip');
     this.fpsEl = document.getElementById('fps-chip');
     this.clockChipEl = document.getElementById('clock-chip');
+    this.mobileClockChipEl = document.getElementById('mobile-clock-chip');
     this.objectiveEl = document.getElementById('objective-text');
     this.minimapCanvas = document.getElementById('minimap-canvas');
     this.minimapCtx = this.minimapCanvas.getContext('2d');
@@ -207,15 +208,20 @@ export class TownHUD {
     this.mapModal = document.getElementById('map-modal');
     this.settingsModal = document.getElementById('settings-modal');
     this.rulesModal = document.getElementById('rules-modal');
+    this.mobileMenuDrawer = document.getElementById('mobile-menu-drawer');
     this.pinsLayer = document.getElementById('pins-layer');
     this.settingsOpen = false;
     this.rulesOpen = false;
-    this.showDevBar = true;
-    this.showFps = true;
-    this._lastClockMode = null;
-
+    this.mobileMenuOpen = false;
     const isTouch =
-      'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 820;
+      'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 920;
+    this.isMobile = isTouch;
+    if (typeof document !== 'undefined') {
+      document.body.classList.toggle('is-mobile', isTouch);
+    }
+    this.showDevBar = !isTouch;
+    this.showFps = !isTouch;
+    this._lastClockMode = null;
 
     // Default floating 3D DOM pins OFF on mobile for cleaner view & zero DOM layout cost (1-tap to enable!)
     this.showPins = !isTouch;
@@ -259,7 +265,7 @@ export class TownHUD {
   toggleMap(force) {
     this.mapOpen = typeof force === 'boolean' ? force : !this.mapOpen;
     this.mapModal.classList.toggle('modal-hidden', !this.mapOpen);
-    this.controller.setModalOpen(this.mapOpen);
+    this.controller.setModalOpen(this.mapOpen || this.settingsOpen || this.rulesOpen || this.mobileMenuOpen);
     if (this.mapOpen) {
       drawTownMapFromCache(
         this.fullmapCtx,
@@ -301,9 +307,10 @@ export class TownHUD {
       });
     });
 
-    // 1st / 3rd Person View toggle (Desktop toolbar + Mobile FAB)
+    // 1st / 3rd Person View toggle (Desktop toolbar + Mobile drawer)
     const viewBtn = document.getElementById('btn-view');
     const touchViewBtn = document.getElementById('touch-view');
+    const mobViewBtn = document.getElementById('mob-toggle-view');
     const syncViewButtons = (persp) => {
       const isThird = persp === 'third';
       if (viewBtn) {
@@ -314,8 +321,16 @@ export class TownHUD {
         touchViewBtn.textContent = isThird ? '3RD' : '1ST';
         touchViewBtn.classList.toggle('active', isThird);
       }
+      if (mobViewBtn) {
+        mobViewBtn.textContent = isThird ? '👁 3rd View' : '👁 1st View';
+        mobViewBtn.classList.toggle('active', isThird);
+      }
     };
     viewBtn?.addEventListener('click', () => this.controller.togglePerspective());
+    mobViewBtn?.addEventListener('click', () => {
+      this.controller.togglePerspective();
+      toggleMobileMenu(false);
+    });
     if (touchViewBtn) {
       let lastViewTouch = 0;
       touchViewBtn.addEventListener(
@@ -354,9 +369,10 @@ export class TownHUD {
       this.pinsLayer.style.display = this.showPins ? 'block' : 'none';
     });
 
-    // Fullscreen buttons (Top HUD pill + Bottom Toolbar button + 'G' shortcut)
+    // Fullscreen buttons (Top HUD pill + Bottom Toolbar button + Mobile Menu)
     const fsTopBtn = document.getElementById('btn-fullscreen-top');
     const fsToolBtn = document.getElementById('btn-fullscreen');
+    const mobFsBtn = document.getElementById('mob-toggle-fs');
     const syncFsButtons = () => {
       const active = Boolean(
         document.fullscreenElement ||
@@ -371,6 +387,10 @@ export class TownHUD {
         fsToolBtn.textContent = active ? '⛶ Exit' : '⛶ Full';
         fsToolBtn.classList.toggle('active', active);
       }
+      if (mobFsBtn) {
+        mobFsBtn.textContent = active ? '⛶ Exit Fullscreen' : '⛶ Fullscreen';
+        mobFsBtn.classList.toggle('active', active);
+      }
     };
     fsTopBtn?.addEventListener('click', async () => {
       await toggleFullscreenMode();
@@ -380,14 +400,13 @@ export class TownHUD {
       await toggleFullscreenMode();
       syncFsButtons();
     });
+    mobFsBtn?.addEventListener('click', async () => {
+      await toggleFullscreenMode();
+      syncFsButtons();
+      toggleMobileMenu(false);
+    });
     document.addEventListener('fullscreenchange', syncFsButtons);
     document.addEventListener('webkitfullscreenchange', syncFsButtons);
-    window.addEventListener('keydown', async (e) => {
-      if (e.code === 'KeyG' && !this.mapOpen) {
-        await toggleFullscreenMode();
-        syncFsButtons();
-      }
-    });
 
     // Quality toggle
     const qualBtn = document.getElementById('btn-quality');
@@ -474,10 +493,61 @@ export class TownHUD {
       }
     };
 
+    const syncModalState = () => {
+      this.controller.setModalOpen(this.settingsOpen || this.mapOpen || this.rulesOpen || this.mobileMenuOpen);
+    };
+
+    const toggleMobileMenu = (force) => {
+      this.mobileMenuOpen = typeof force === 'boolean' ? force : !this.mobileMenuOpen;
+      this.mobileMenuDrawer?.classList.toggle('modal-hidden', !this.mobileMenuOpen);
+      syncModalState();
+    };
+    document.getElementById('btn-mobile-menu')?.addEventListener('click', () => toggleMobileMenu(true));
+    document.getElementById('close-mobile-menu-btn')?.addEventListener('click', () => toggleMobileMenu(false));
+    document.getElementById('mobile-menu-backdrop')?.addEventListener('click', () => toggleMobileMenu(false));
+    document.getElementById('mob-open-map')?.addEventListener('click', () => {
+      toggleMobileMenu(false);
+      this.toggleMap(true);
+    });
+    document.getElementById('mob-open-rules')?.addEventListener('click', () => {
+      toggleMobileMenu(false);
+      toggleRules(true);
+    });
+    document.getElementById('mob-open-settings')?.addEventListener('click', () => {
+      toggleMobileMenu(false);
+      toggleSettings(true);
+    });
+
+    const bindMobilePanelToggle = (btnId, bodyClass) => {
+      const btn = document.getElementById(btnId);
+      if (!btn) return;
+      const sync = () => {
+        const on = document.body.classList.contains(bodyClass);
+        btn.textContent = on ? 'On' : 'Off';
+        btn.classList.toggle('active', on);
+      };
+      sync();
+      btn.addEventListener('click', () => {
+        document.body.classList.toggle(bodyClass);
+        sync();
+      });
+    };
+    bindMobilePanelToggle('mob-opt-minimap', 'mob-show-minimap');
+    bindMobilePanelToggle('mob-opt-info', 'mob-show-info');
+    bindMobilePanelToggle('mob-opt-weapons', 'mob-show-weapons');
+    bindMobilePanelToggle('mob-opt-toolbar', 'mob-show-toolbar');
+
+    window.addEventListener('resize', () => {
+      const mobileNow =
+        'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 920;
+      this.isMobile = mobileNow;
+      document.body.classList.toggle('is-mobile', mobileNow);
+    });
+
     const toggleSettings = (force) => {
       this.settingsOpen = typeof force === 'boolean' ? force : !this.settingsOpen;
       this.settingsModal?.classList.toggle('modal-hidden', !this.settingsOpen);
-      this.controller.setModalOpen(this.settingsOpen || this.mapOpen || this.rulesOpen);
+      syncModalState();
       if (this.settingsOpen) {
         renderDevTalismans();
         renderDevCharacters();
@@ -512,7 +582,7 @@ export class TownHUD {
     const toggleRules = (force) => {
       this.rulesOpen = typeof force === 'boolean' ? force : !this.rulesOpen;
       this.rulesModal?.classList.toggle('modal-hidden', !this.rulesOpen);
-      this.controller.setModalOpen(this.settingsOpen || this.mapOpen || this.rulesOpen);
+      syncModalState();
       if (this.rulesOpen) renderRulesProgress();
     };
     document.getElementById('btn-rules')?.addEventListener('click', () => toggleRules(true));
@@ -520,6 +590,7 @@ export class TownHUD {
     document.getElementById('rules-backdrop')?.addEventListener('click', () => toggleRules(false));
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Escape') {
+        if (this.mobileMenuOpen) toggleMobileMenu(false);
         if (this.rulesOpen) toggleRules(false);
         if (this.settingsOpen) toggleSettings(false);
         if (this.mapOpen) this.toggleMap(false);
@@ -588,23 +659,35 @@ export class TownHUD {
     };
     setPerspBtn?.addEventListener('click', () => this.controller.togglePerspective());
 
-    // Developer Toolbar visibility toggle
+    // Developer Toolbar visibility toggle (defaults hidden on mobile)
     const devBarBtn = document.getElementById('set-devbar-btn');
+    const applyDevBarVisibility = () => {
+      document.querySelectorAll('.dev-group').forEach((g) => g.classList.toggle('dev-hidden', !this.showDevBar));
+      if (devBarBtn) {
+        devBarBtn.textContent = this.showDevBar ? 'Visible' : 'Hidden';
+        devBarBtn.classList.toggle('active', this.showDevBar);
+      }
+    };
+    applyDevBarVisibility();
     devBarBtn?.addEventListener('click', () => {
       this.showDevBar = !this.showDevBar;
-      document.querySelectorAll('.dev-group').forEach((g) => g.classList.toggle('dev-hidden', !this.showDevBar));
-      devBarBtn.textContent = this.showDevBar ? 'Visible' : 'Hidden';
-      devBarBtn.classList.toggle('active', this.showDevBar);
+      applyDevBarVisibility();
     });
 
-    // Developer FPS & Coords overlay toggle
+    // Developer FPS & Coords overlay toggle (defaults hidden on mobile)
     const fpsSetBtn = document.getElementById('set-fps-btn');
-    fpsSetBtn?.addEventListener('click', () => {
-      this.showFps = !this.showFps;
+    const applyFpsVisibility = () => {
       if (this.fpsEl) this.fpsEl.style.display = this.showFps ? '' : 'none';
       if (this.zoneCoordsEl) this.zoneCoordsEl.style.display = this.showFps ? '' : 'none';
-      fpsSetBtn.textContent = this.showFps ? 'Visible' : 'Hidden';
-      fpsSetBtn.classList.toggle('active', this.showFps);
+      if (fpsSetBtn) {
+        fpsSetBtn.textContent = this.showFps ? 'Visible' : 'Hidden';
+        fpsSetBtn.classList.toggle('active', this.showFps);
+      }
+    };
+    applyFpsVisibility();
+    fpsSetBtn?.addEventListener('click', () => {
+      this.showFps = !this.showFps;
+      applyFpsVisibility();
     });
 
     // Sync Pins & Quality inside Settings modal
@@ -727,6 +810,10 @@ export class TownHUD {
       if (clk && this.clockChipEl) {
         this.clockChipEl.textContent = `DAY ${clk.day} · ${clk.timeStr} · ${clk.phaseLabel}`;
         this.clockChipEl.style.color = clk.isNight ? '#ff8b7e' : clk.isDusk ? '#ffd07a' : '#f0cf78';
+        if (this.mobileClockChipEl) {
+          this.mobileClockChipEl.textContent = `D${clk.day} ${clk.timeStr}`;
+          this.mobileClockChipEl.style.color = clk.isNight ? '#ff8b7e' : clk.isDusk ? '#ffd07a' : '#f0cf78';
+        }
         if (clk.mode !== this._lastClockMode) {
           this._lastClockMode = clk.mode;
           document.querySelectorAll('[data-time]').forEach((b) => {
@@ -740,8 +827,11 @@ export class TownHUD {
       if (this.objectiveEl) {
         const carrying = this.talismans?.carriedCount ?? 0;
         const indoors = this.controller._isIndoors?.(pos.x, pos.z);
+        const inProtectedCar = !!this.controller.seatedVehicle?.vehicleGroup?.userData?.hasCarTalisman;
         if (clk?.isNight) {
-          this.objectiveEl.textContent = indoors
+          this.objectiveEl.textContent = inProtectedCar
+            ? `Night ${clk.day}: Talisman protects your car — stay inside until 06:00 dawn.`
+            : indoors
             ? `Night ${clk.day}: Hold inside shelter until 06:00 dawn.`
             : `DANGER: Night Creatures are hunting! Get indoors or into a Talisman car!`;
         } else if (clk?.isDusk) {

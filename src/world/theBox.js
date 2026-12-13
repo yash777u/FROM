@@ -109,12 +109,17 @@ export class TheBoxManager {
     this.attackTriggered = false;
 
     if (controller.seatedVehicle) controller.exitSeat();
+    controller._resetTouchInputs?.();
+    controller.keys?.clear?.();
     controller.setMode('walk');
     controller.pos.set(this.x, this.y + 0.18 + 1.65, this.z);
     controller.logicalFootY = this.y + 0.18;
+    controller.velY = 0;
+    controller.grounded = true;
     controller.yaw = 0;
     controller.pitch = -0.05;
     controller.imprisonedInBox = true;
+    controller._syncCamera?.(0.016);
 
     // Fast-forward to Nightfall so the Night Creatures come for you!
     atmosphere?.setTimeMode?.('night', true);

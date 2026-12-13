@@ -139,6 +139,7 @@ export function buildUndergroundNetwork(scene, colliders, floorZones, doorsList)
     ctrl.velY = 0;
     ctrl.grounded = true;
     ctrl.yaw = yaw;
+    ctrl._syncCamera?.(0.016);
     triggerFromLoopEffect(msg);
   };
 
@@ -221,9 +222,9 @@ export function buildUndergroundNetwork(scene, colliders, floorZones, doorsList)
 
   // 3. SECRET TUNNEL DOOR INSIDE COLONY HOUSE BASEMENT!
   const colonyBaseY = getLandmarkBaseHeight('colony_house');
-  const colonyBsmtY = colonyBaseY - 3.35;
-  const bsmtDoorX = -32.0;
-  const bsmtDoorZ = -155.8;
+  const colonyBsmtY = colonyBaseY - 2.65;
+  const bsmtDoorX = -39.5;
+  const bsmtDoorZ = -150.25;
 
   // Heavy iron-banded secret cellar door inside Colony House Basement
   const secretDoor = new THREE.Group();
@@ -273,7 +274,7 @@ export function buildUndergroundNetwork(scene, colliders, floorZones, doorsList)
             ctrl,
             bsmtDoorX,
             colonyBsmtY,
-            bsmtDoorZ + 1.8,
+            bsmtDoorZ + 1.4,
             0,
             'Entered Colony House Basement via Secret Tunnel Door'
           ),

@@ -860,23 +860,32 @@ export function buildExactClinic(lm, baseY, textures) {
   root.add(roundPed);
   addLocalCollider(tabX, tabZ, 0.78, 0.78, { ...F1_COL, surfTopY: FLOOR_Y + 0.78 });
 
-  const clSeatW = toWorld(tabX - 0.98, tabZ);
+  // Wooden Chair beside Round Clinic Table so seat sits cleanly on real geometry
+  const chX = tabX - 0.98;
+  box(0.46, 0.06, 0.46, chX, FLOOR_Y + 0.44, tabZ, woodMat);
+  box(0.06, 0.48, 0.44, chX - 0.2, FLOOR_Y + 0.71, tabZ, woodMat);
+  for (const [lx, lz] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]]) {
+    box(0.05, 0.44, 0.05, chX + lx, FLOOR_Y + 0.22, tabZ + lz, darkWoodMat);
+  }
+
+  const clSeatW = toWorld(chX, tabZ);
   const clExitW = toWorld(tabX - 1.65, tabZ);
   const clSeat = {
-    label: 'Clinic Table',
-    eyePos: new THREE.Vector3(clSeatW.x, baseY + FLOOR_Y + 1.38, clSeatW.z),
+    label: 'Clinic Chair',
+    eyePos: new THREE.Vector3(clSeatW.x, baseY + FLOOR_Y + 1.24, clSeatW.z),
     exitPos: new THREE.Vector3(clExitW.x, baseY + FLOOR_Y, clExitW.z),
     forwardYaw: rotY - Math.PI * 0.5,
   };
   doors.push({
     id: 'clinic_table_seat',
     isVehicleSeat: true,
-    label: 'Clinic Table',
+    maxRange: 1.6,
+    label: 'Clinic Chair',
     isOpen: false,
     chime: false,
-    worldPos: new THREE.Vector3(clSeatW.x, baseY + FLOOR_Y + 0.88, clSeatW.z),
+    worldPos: new THREE.Vector3(clSeatW.x, baseY + FLOOR_Y + 0.75, clSeatW.z),
     getPromptText(ctrl) {
-      return ctrl?.seatedVehicle?.currentSeat === clSeat ? 'Stand Up from Clinic Table' : 'Sit at Clinic Table';
+      return ctrl?.seatedVehicle?.currentSeat === clSeat ? 'Stand Up from Chair' : 'Sit in Clinic Chair';
     },
     toggle(ctrl) {
       if (!ctrl?.enterSeat) return false;

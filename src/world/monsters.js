@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from './terrain.js';
 import { triggerFromLoopEffect } from './fromLoop.js';
-import { buildDetailedCharacterRig, resolveEntityCollisions } from './characterModels.js';
+import {
+  buildDetailedCharacterRig,
+  getEntityFloorHeight,
+  moveEntityWithCollisions,
+} from './characterModels.js';
 
 /**
  * All 12 Iconic Canonical FROM Series Night Creatures with GTA-style articulated rigs,
@@ -133,13 +137,14 @@ const CREATURE_ROSTER = [
 ];
 
 export class MonsterManager {
-  constructor(scene, caveInfo, talismans, colliders = [], floorZones = [], forestPortals = []) {
+  constructor(scene, caveInfo, talismans, colliders = [], floorZones = [], forestPortals = [], doorsList = []) {
     this.scene = scene;
     this.caveInfo = caveInfo;
     this.talismans = talismans;
     this.colliders = colliders;
     this.floorZones = floorZones;
     this.forestPortals = forestPortals;
+    this.doorsList = doorsList;
     this.group = new THREE.Group();
     this.group.name = 'FromNightCreatures';
     this.scene.add(this.group);
@@ -153,6 +158,7 @@ export class MonsterManager {
     this.killedCount = 0;
     this._lastPlayerPos = new THREE.Vector3();
     this._camDir = new THREE.Vector3();
+    this._carWorldPos = new THREE.Vector3();
 
     const sleepSpots = caveInfo?.sleepSpots || [];
     for (let i = 0; i < CREATURE_ROSTER.length; i++) {
@@ -188,6 +194,9 @@ export class MonsterManager {
       isTurned,
       awakeInCave: false,
       wakeTimer: 0,
+      eatingNpc: null,
+      stuckTimer: 0,
+      slideSign: Math.random() < 0.5 ? 1 : -1,
       patrolTarget: new THREE.Vector3(
         spec.patrol ? spec.patrol[0] : spot.x,
         getTerrainHeight(spec.patrol ? spec.patrol[0] : spot.x, spec.patrol ? spec.patrol[1] : spot.z),
@@ -299,6 +308,10 @@ export class MonsterManager {
     c.rig.setMonsterForm(true);
     this._playShriek(false);
     if (c.hp <= 0) {
+      if (c.eatingNpc?.npc) {
+        c.eatingNpc.npc.beingEatenBy = null;
+        c.eatingNpc = null;
+      }
       c.dead = true;
       c.state = 'slain';
       c.rig.root.rotation.x = -Math.PI * 0.48;
@@ -352,31 +365,54 @@ export class MonsterManager {
     this._whisperHideTimer = 4.6;
   }
 
-  _isInsideProtectedZone(x, z) {
+  _isPointIndoors(x, z) {
     if (!this.floorZones || !this.floorZones.length) return false;
     for (let i = 0; i < this.floorZones.length; i++) {
       const f = this.floorZones[i];
-      if (!f || f.isCave) continue;
-      if (f.cos !== undefined && f.sin !== undefined) {
-        const dx = x - f.x;
-        const dz = z - f.z;
-        const lx = dx * f.cos - dz * f.sin;
-        const lz = dx * f.sin + dz * f.cos;
-        if (Math.abs(lx) <= f.hx + 0.55 && Math.abs(lz) <= f.hz + 0.55) return true;
-      } else if (Math.abs(x - f.x) <= f.hx + 0.55 && Math.abs(z - f.z) <= f.hz + 0.55) {
+      if (!f || f.isCave || f.isWater || typeof f.containsAndHeight !== 'function') continue;
+      const res = f.containsAndHeight(x, z);
+      if (res !== null && (!Array.isArray(res) || res.length > 0)) {
         return true;
       }
     }
     return false;
   }
 
+  _isInsideProtectedZone(x, z) {
+    if (!this._isPointIndoors(x, z)) return false;
+    return this.talismans?.hasTalismanNear?.(x, z, 26) ?? true;
+  }
+
+  _isNpcProtected(npc) {
+    if (!npc || npc.dead) return true;
+    if (!this._isPointIndoors(npc.x, npc.z)) return false;
+    return this.talismans?.hasTalismanNear?.(npc.x, npc.z, 26) ?? false;
+  }
+
+  _tryBreachUnprotectedDoor(x, z) {
+    if (!Array.isArray(this.doorsList)) return false;
+    let waiting = false;
+    for (let i = 0; i < this.doorsList.length; i++) {
+      const dr = this.doorsList[i];
+      if (!dr || dr.isBed || dr.isNpc || dr.isSeat || dr.isPortal || dr.isWeapon || dr.isCorpse || dr.isCurtain || !dr.worldPos) {
+        continue;
+      }
+      if (Math.hypot(dr.worldPos.x - x, dr.worldPos.z - z) < 2.35) {
+        // Monsters can NEVER open a door shielded by a Talisman!
+        if (this.talismans?.hasTalismanNear?.(dr.worldPos.x, dr.worldPos.z, 18)) {
+          continue;
+        }
+        if (!dr.isOpen) dr.toggle?.();
+        if ((dr.openAmount ?? 1) < 0.48) waiting = true;
+      }
+    }
+    return waiting;
+  }
+
   _isPlayerProtected(controller) {
     if (!controller || controller.mode !== 'walk') return true;
-    // Inside any building or Bus (floorZones)
-    if (controller._isIndoors?.(controller.pos.x, controller.pos.z)) {
-      return true;
-    }
     // Seated inside ANY car that has a Talisman hanging from its rearview mirror!
+    // Check car talisman BEFORE _isIndoors so parking on a porch/deck never falsely fails!
     if (controller.seatedVehicle?.vehicleGroup) {
       const vg = controller.seatedVehicle.vehicleGroup;
       if (vg.userData?.hasCarTalisman) return true;
@@ -385,6 +421,10 @@ export class MonsterManager {
         if (o.visible && o.userData?.isTalisman) hasTalisman = true;
       });
       if (hasTalisman) return true;
+    }
+    // Inside any building or Bus with a Talisman on the door
+    if (controller._isIndoors?.(controller.pos.x, controller.pos.z)) {
+      return this.talismans?.hasTalismanNear?.(controller.pos.x, controller.pos.z, 26) ?? true;
     }
     return false;
   }
@@ -454,6 +494,10 @@ export class MonsterManager {
       triggerFromLoopEffect('Daybreak… All Creatures have retreated deep into the dark caves to sleep.');
       for (let i = 0; i < this.creatures.length; i++) {
         const c = this.creatures[i];
+        if (c.eatingNpc?.npc) {
+          c.eatingNpc.npc.beingEatenBy = null;
+          c.eatingNpc = null;
+        }
         c.state = 'sleeping';
         c.awakeInCave = false;
         c.wakeTimer = 0;
@@ -470,6 +514,22 @@ export class MonsterManager {
     const playerFootY = controller?.logicalFootY ?? 0;
     const playerProtected = this._isPlayerProtected(controller);
     const playerAlive = !!(controller && !controller.isDead && controller.mode === 'walk');
+    const activeCarVg = controller?.seatedVehicle?.vehicleGroup;
+    const activeDriver = controller?.seatedVehicle?.vehicleDriver;
+    const playerInProtectedCar = !!(playerAlive && playerProtected && activeCarVg);
+    let pCarX = 0;
+    let pCarZ = 0;
+    if (activeCarVg) {
+      if (activeDriver?.state) {
+        pCarX = activeDriver.state.x;
+        pCarZ = activeDriver.state.z;
+      } else {
+        activeCarVg.updateWorldMatrix(true, false);
+        activeCarVg.getWorldPosition(this._carWorldPos);
+        pCarX = this._carWorldPos.x;
+        pCarZ = this._carWorldPos.z;
+      }
+    }
 
     // Detect player movement noise inside the dark cave during daytime (sprinting or jumping wakes sleeping creatures!)
     if (!isDark && playerAlive && playerPos && this._isInsideDarkCave(playerPos.x, playerFootY, playerPos.z)) {
@@ -497,14 +557,15 @@ export class MonsterManager {
       if (c.attackCooldown > 0) c.attackCooldown = Math.max(0, c.attackCooldown - safeDt);
       if (c.carHitCooldown > 0) c.carHitCooldown = Math.max(0, c.carHitCooldown - safeDt);
 
-      // Solid Moving-Car Collision & Ramming Physics against Monsters (cars NEVER pass through creatures!)
-      const activeCarVg = controller?.seatedVehicle?.vehicleGroup;
-      const activeDriver = controller?.seatedVehicle?.vehicleDriver;
+      // Solid Moving-Car & Protected-Car Talisman Barrier Physics against Monsters
       if (activeCarVg && isDark) {
-        const cdx = c.x - activeCarVg.position.x;
-        const cdz = c.z - activeCarVg.position.z;
+        const carWx = pCarX;
+        const carWz = pCarZ;
+        const cdx = c.x - carWx;
+        const cdz = c.z - carWz;
         const cd = Math.hypot(cdx, cdz) || 0.01;
-        if (cd < 2.55) {
+        const blockDist = playerInProtectedCar ? 3.65 : 2.55;
+        if (cd < blockDist) {
           const nx = cdx / cd;
           const nz = cdz / cd;
           const carSpd = activeDriver ? Math.abs(activeDriver.state?.speed || 0) : 0;
@@ -512,14 +573,15 @@ export class MonsterManager {
             c.carHitCooldown = 0.85;
             // Solid vehicle ramming impact: slow/jolt car, knock monster flying back & deal heavy damage!
             if (activeDriver?.state) activeDriver.state.speed *= 0.55;
-            c.x = activeCarVg.position.x + nx * 4.4;
-            c.z = activeCarVg.position.z + nz * 4.4;
+            c.x = carWx + nx * 4.4;
+            c.z = carWz + nz * 4.4;
             c.y = getTerrainHeight(c.x, c.z);
             this.damageCreature(c, 48);
           } else {
-            // Low-speed solid bump: push monster cleanly outside car hull!
-            c.x = activeCarVg.position.x + nx * 2.65;
-            c.z = activeCarVg.position.z + nz * 2.65;
+            // Solid Talisman barrier / hull bump: keep creature cleanly outside car hull!
+            const pushDist = playerInProtectedCar ? 3.75 : 2.65;
+            c.x = carWx + nx * pushDist;
+            c.z = carWz + nz * pushDist;
             c.y = getTerrainHeight(c.x, c.z);
           }
           c.rig.root.position.set(c.x, c.y, c.z);
@@ -621,7 +683,7 @@ export class MonsterManager {
               const nz = c.z + (dz / d) * step;
               // HARD DAYLIGHT BARRIER: Refuse to step outside the dark cave!
               if (this._isInsideDarkCave(nx, c.y, nz)) {
-                const resolved = resolveEntityCollisions(nx, nz, c.y, 0.52, this.colliders);
+                const resolved = moveEntityWithCollisions(c.x, c.z, nx, nz, c.y, 0.45, this.colliders);
                 if (this._isInsideDarkCave(resolved.x, c.y, resolved.z)) {
                   c.x = resolved.x;
                   c.z = resolved.z;
@@ -634,7 +696,7 @@ export class MonsterManager {
               c.rig.leftArm.rotation.x = -1.25;
               c.rig.rightArm.rotation.x = -1.25;
             }
-            if (d < 1.85 && c.attackCooldown <= 0 && !controller.horrorGrab) {
+            if (!playerProtected && d < 1.85 && c.attackCooldown <= 0 && !controller.horrorGrab) {
               c.attackCooldown = 3.2;
               this._playShriek(true);
               controller.startHorrorGrab?.(c, 58, 2.2);
@@ -682,18 +744,56 @@ export class MonsterManager {
         continue;
       }
 
+      // Active Monster-Eating-NPC Sequence (visible feeding before Turn / Body Drop / Display!)
+      if (c.eatingNpc) {
+        const eat = c.eatingNpc;
+        const victim = eat.npc;
+        if (!victim || victim.dead) {
+          c.eatingNpc = null;
+        } else {
+          eat.elapsed += safeDt;
+          eat.timer -= safeDt;
+          c.rig.setMonsterForm(true);
+          c.yaw = Math.atan2(victim.x - c.x, victim.z - c.z);
+          const dirX = Math.sin(c.yaw);
+          const dirZ = Math.cos(c.yaw);
+          c.x = victim.x - dirX * 0.85;
+          c.z = victim.z - dirZ * 0.85;
+          c.y = victim.y;
+          const biteWave = Math.sin(eat.elapsed * 18);
+          c.rig.root.position.set(c.x, c.y, c.z);
+          c.rig.root.rotation.y = c.yaw;
+          c.rig.head.rotation.x = 0.24 + biteWave * 0.26;
+          if (c.rig.monsterMaw) c.rig.monsterMaw.scale.y = 0.9 + Math.abs(biteWave) * 0.65;
+          c.rig.leftArm.rotation.x = -1.6 + Math.sin(eat.elapsed * 14) * 0.4;
+          c.rig.rightArm.rotation.x = -1.6 - Math.sin(eat.elapsed * 14) * 0.4;
+          c.rig.leftLeg.rotation.x = 0;
+          c.rig.rightLeg.rotation.x = 0;
+
+          if (eat.timer <= 0) {
+            victim.beingEatenBy = null;
+            c.eatingNpc = null;
+            c.attackCooldown = 3.2;
+            const moodRoll = Math.random();
+            const mood = moodRoll < 0.34 ? 'turn' : moodRoll < 0.67 ? 'leave_body' : 'display_body';
+            npcs?.handleMonsterKill?.(victim, this, corpses, mood, c.spec.name);
+          }
+          continue;
+        }
+      }
+
       // NIGHT: Actively hunt closest unprotected human NPC OR player!
       let tx = c.patrolTarget.x;
       let tz = c.patrolTarget.z;
       let stalkingPlayer = false;
       let targetNpc = null;
 
-      // Always check for vulnerable human NPCs outdoors (or in unprotected houses!)
-      let bestNpcDist = 48;
+      // Hunt any vulnerable human NPC outdoors OR inside an unprotected (no-talisman) house!
+      let bestNpcDist = 135;
       if (npcs?.npcs?.length) {
         for (let k = 0; k < npcs.npcs.length; k++) {
           const n = npcs.npcs[k];
-          if (n.dead || n.state === 'Sheltered (Talisman Safe)') continue;
+          if (n.dead || n.beingEatenBy || this._isNpcProtected(n)) continue;
           const nd = Math.hypot(n.x - c.x, n.z - c.z);
           if (nd < bestNpcDist) {
             bestNpcDist = nd;
@@ -702,10 +802,10 @@ export class MonsterManager {
         }
       }
 
-      if (targetNpc && (!playerAlive || playerProtected || bestNpcDist < distToPlayer)) {
+      if (targetNpc && (!playerAlive || playerProtected || bestNpcDist < distToPlayer + 14)) {
         tx = targetNpc.x;
         tz = targetNpc.z;
-      } else if (playerAlive && distToPlayer < 58) {
+      } else if (playerAlive && distToPlayer < 68) {
         targetNpc = null;
         stalkingPlayer = true;
         tx = playerPos.x;
@@ -715,31 +815,60 @@ export class MonsterManager {
       const dx = tx - c.x;
       const dz = tz - c.z;
       const d = Math.hypot(dx, dz);
-      const inProtectedCar = !!(stalkingPlayer && playerProtected && controller?.seatedVehicle?.vehicleGroup);
+      const inProtectedCar = !!(stalkingPlayer && playerInProtectedCar);
       const stopDist = inProtectedCar ? 3.85 : stalkingPlayer && playerProtected ? 5.2 : 1.35;
-      const moveSpeed = (stalkingPlayer || targetNpc ? 2.85 : 1.85) * stunSpeedMult;
+      const moveSpeed = (stalkingPlayer || targetNpc ? 2.9 : 1.85) * stunSpeedMult;
 
       if (d > stopDist) {
-        const nextX = c.x + (dx / d) * moveSpeed * safeDt;
-        const nextZ = c.z + (dz / d) * moveSpeed * safeDt;
+        const dirX = dx / (d || 1);
+        const dirZ = dz / (d || 1);
+        const step = moveSpeed * safeDt;
+        const nextX = c.x + dirX * step;
+        const nextZ = c.z + dirZ * step;
 
-        // Solid Bus, Building & Protected Car hull collision + never cross into protected indoor zones!
-        const carVg = controller?.seatedVehicle?.vehicleGroup;
+        // If chasing a target inside an UNPROTECTED building, open unlocked doors!
+        const waitingDoor = !inProtectedCar && this._tryBreachUnprotectedDoor(c.x, c.z);
+
+        // Solid Bus, Building & Protected Car hull collision + never cross into Talisman-protected indoor zones!
         const hitsProtectedCar =
-          inProtectedCar &&
-          carVg &&
-          Math.hypot(nextX - carVg.position.x, nextZ - carVg.position.z) < 3.4;
+          playerInProtectedCar &&
+          Math.hypot(nextX - pCarX, nextZ - pCarZ) < 3.55;
 
-        if (!hitsProtectedCar && !this._isInsideProtectedZone(nextX, nextZ)) {
-          const resolved = resolveEntityCollisions(nextX, nextZ, c.y, 0.58, this.colliders);
+        if (!waitingDoor && !hitsProtectedCar && !this._isInsideProtectedZone(nextX, nextZ)) {
+          const resolved = moveEntityWithCollisions(c.x, c.z, nextX, nextZ, c.y, 0.45, this.colliders);
+          const moved = Math.hypot(resolved.x - c.x, resolved.z - c.z);
           if (!this._isInsideProtectedZone(resolved.x, resolved.z)) {
-            c.x = resolved.x;
-            c.z = resolved.z;
+            if (resolved.hit && moved < step * 0.35) {
+              c.stuckTimer += safeDt;
+              if (c.stuckTimer > 0.8) {
+                c.slideSign *= -1;
+                c.stuckTimer = 0;
+              }
+              const perpX = -dirZ * c.slideSign;
+              const perpZ = dirX * c.slideSign;
+              const slide = moveEntityWithCollisions(
+                resolved.x,
+                resolved.z,
+                resolved.x + (perpX * 0.85 + dirX * 0.25) * step,
+                resolved.z + (perpZ * 0.85 + dirZ * 0.25) * step,
+                c.y,
+                0.45,
+                this.colliders
+              );
+              if (!this._isInsideProtectedZone(slide.x, slide.z)) {
+                c.x = slide.x;
+                c.z = slide.z;
+              }
+            } else {
+              c.stuckTimer = Math.max(0, c.stuckTimer - safeDt * 0.5);
+              c.x = resolved.x;
+              c.z = resolved.z;
+            }
           }
         }
-        c.y = getTerrainHeight(c.x, c.z);
+        c.y = getEntityFloorHeight(c.x, c.z, c.y, this.floorZones, getTerrainHeight);
         c.yaw = Math.atan2(dx, dz);
-        c.cycle += safeDt * (stalkingPlayer ? 5.2 : 3.6);
+        c.cycle += safeDt * (stalkingPlayer || targetNpc ? 5.2 : 3.6);
         const sw = Math.sin(c.cycle) * 0.48;
         c.rig.leftLeg.rotation.x = sw;
         c.rig.rightLeg.rotation.x = -sw;
@@ -770,8 +899,8 @@ export class MonsterManager {
         }
       }
 
-      // Check if player is staring directly at this creature (for 15s Hypnotism!)
-      if (playerAlive && distToPlayer < 22 && !controller.hypnotized && !controller.horrorGrab) {
+      // Check if player is staring directly at this creature (for 15s Hypnotism; disabled inside Talisman-protected car!)
+      if (playerAlive && !playerInProtectedCar && distToPlayer < 22 && !controller.hypnotized && !controller.horrorGrab) {
         const toMx = (c.x - playerPos.x) / Math.max(0.01, distToPlayer);
         const toMz = (c.z - playerPos.z) / Math.max(0.01, distToPlayer);
         const dot = toMx * this._camDir.x + toMz * this._camDir.z;
@@ -791,14 +920,16 @@ export class MonsterManager {
         c.rig.rightArm.rotation.x = -1.28;
       }
 
-      // Catch unprotected human NPC -> Monster chooses based on its twisted mood:
-      // 1) Devour & Turn into Monster Army, 2) Leave Dead Body right there, or 3) Lay Body in Town to Terrify You!
-      if (targetNpc && d < 1.85 && c.attackCooldown <= 0) {
-        c.attackCooldown = 4.5;
+      // Catch unprotected human NPC -> start visible 1.6s eating sequence before Turn / Body Drop / Display!
+      if (targetNpc && d < 1.9 && c.attackCooldown <= 0 && !this._isNpcProtected(targetNpc) && !targetNpc.beingEatenBy) {
         this._playShriek(true);
-        const moodRoll = Math.random();
-        const mood = moodRoll < 0.34 ? 'turn' : moodRoll < 0.67 ? 'leave_body' : 'display_body';
-        npcs.handleMonsterKill?.(targetNpc, this, corpses, mood, c.spec.name);
+        c.eatingNpc = { npc: targetNpc, timer: 1.6, elapsed: 0 };
+        targetNpc.beingEatenBy = c;
+        targetNpc.state = 'BEING DEVOURED!';
+        c.rig.setMonsterForm(true);
+        if (distToPlayer < 60) {
+          this._showWhisper(c.spec.name, `Look what I caught… ${targetNpc.spec.name} shouldn't be out in the dark…`);
+        }
       }
 
       // Catch unprotected player in the dark -> Horror Grab & Eating!
@@ -813,7 +944,10 @@ export class MonsterManager {
     }
 
     // 15-Second Staring Hypnotism Logic
-    if (currentlyStaredAt && playerMovedDist < 0.08 && !controller.hypnotized && !controller.horrorGrab) {
+    if (playerInProtectedCar) {
+      this.stareTimer = 0;
+      this.staringCreature = null;
+    } else if (currentlyStaredAt && playerMovedDist < 0.08 && !controller.hypnotized && !controller.horrorGrab) {
       this.stareTimer += safeDt;
       this.staringCreature = currentlyStaredAt;
       if (this.stareTimer >= 8.0 && this.stareTimer < 8.1) {

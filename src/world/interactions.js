@@ -34,12 +34,13 @@ export class InteractionManager {
       );
       this.promptBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (performance.now() - lastTouchMs < 450) return;
+        if (performance.now() - lastTouchMs < 750) return;
         this.interact();
       });
     }
 
     window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
       if (e.code === 'KeyE' && this.activeTarget) {
         this.interact();
       }
@@ -85,6 +86,17 @@ export class InteractionManager {
 
   interact() {
     const ctrl = this._getController();
+    if (
+      !ctrl?.active ||
+      ctrl.modalOpen ||
+      ctrl.cutsceneActive ||
+      ctrl.isDead ||
+      ctrl.horrorGrab ||
+      ctrl.hypnotized ||
+      ctrl.mode !== 'walk'
+    ) {
+      return;
+    }
     // If seated in a vehicle, pressing [E] / tapping always exits the current seat cleanly!
     if (ctrl?.seatedVehicle) {
       const seat = ctrl.seatedVehicle.currentSeat;
@@ -154,16 +166,31 @@ export class InteractionManager {
 
     for (let i = 0; i < this.doors.length; i++) {
       const d = this.doors[i];
-      if (Math.abs(playerPos.y - d.worldPos.y) > 2.2) continue;
+      if (!d || !d.worldPos) continue;
+      const maxYDiff = d.isPortal ? 2.1 : 1.95;
+      if (Math.abs(playerPos.y - d.worldPos.y) > maxYDiff) continue;
       if (d.canInteract && !d.canInteract(playerPos)) continue;
       const dist = Math.hypot(playerPos.x - d.worldPos.x, playerPos.z - d.worldPos.z);
       const maxRange = d.maxRange ?? (d.isVehicleSeat ? 2.55 : d.isCurtain ? 1.75 : 3.15);
+      if (dist >= maxRange) continue;
+      if (
+        (d.isVehicleSeat || d.isBed || d.isNpc || d.isWeapon) &&
+        ctrl?.isLineBlockedByWall?.(
+          playerPos.x,
+          playerPos.z,
+          d.worldPos.x,
+          d.worldPos.z,
+          ctrl.logicalFootY ?? playerPos.y - 1.72
+        )
+      ) {
+        continue;
+      }
       if (d.isCurtain) {
-        if (dist < Math.min(minCurtainD, maxRange)) {
+        if (dist < minCurtainD) {
           minCurtainD = dist;
           closestCurtain = d;
         }
-      } else if (dist < Math.min(minPrimaryD, maxRange)) {
+      } else if (dist < minPrimaryD) {
         minPrimaryD = dist;
         closestPrimary = d;
       }

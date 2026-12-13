@@ -499,44 +499,50 @@ export function buildExactGasStationBar(lm, baseY) {
   tradeSign.position.set(HW - 0.22, FLOOR_Y + 2.88, 1.4);
   root.add(tradeSign);
 
-  // 5 Vintage Bar Stools along Customer Side of Bar (x = +1.15) + Sittable Bar Stool!
-  for (const sz of [-3.6, -1.9, -0.2, 1.5, 3.2]) {
+  // 5 Vintage Bar Stools along Customer Side of Bar (x = +1.12) — ALL 5 individually sittable!
+  const stoolZs = [-3.6, -1.9, -0.2, 1.5, 3.2];
+  for (let si = 0; si < stoolZs.length; si++) {
+    const sz = stoolZs[si];
     const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.07, 12), rustRedMat);
     seat.position.set(1.12, FLOOR_Y + 0.74, sz);
     root.add(seat);
     const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.16, 0.72, 8), rustSteelMat);
     leg.position.set(1.12, FLOOR_Y + 0.36, sz);
     root.add(leg);
+
+    const stoolSeatW = toWorld(1.12, sz);
+    const stoolExitW = toWorld(0.25, sz);
+    const stoolSeat = {
+      id: `bar_stool_${si + 1}`,
+      label: `Tom's Bar Stool ${si + 1}`,
+      eyePos: new THREE.Vector3(stoolSeatW.x, baseY + FLOOR_Y + 1.48, stoolSeatW.z),
+      exitPos: new THREE.Vector3(stoolExitW.x, baseY + FLOOR_Y, stoolExitW.z),
+      forwardYaw: rotY - Math.PI * 0.5,
+    };
+    doors.push({
+      id: `bar_stool_seat_${si + 1}`,
+      isVehicleSeat: true,
+      maxRange: 1.35,
+      label: stoolSeat.label,
+      isOpen: false,
+      chime: false,
+      worldPos: new THREE.Vector3(stoolSeatW.x, baseY + FLOOR_Y + 0.95, stoolSeatW.z),
+      getPromptText(ctrl) {
+        return ctrl?.seatedVehicle?.currentSeat === stoolSeat ? 'Stand Up from Bar Stool' : "Sit at Tom's Bar";
+      },
+      toggle(ctrlArg) {
+        const ctrl = ctrlArg || window.__FROM_WORLD__?.controller;
+        if (!ctrl?.enterSeat) return false;
+        if (ctrl.seatedVehicle?.currentSeat === stoolSeat) {
+          ctrl.exitSeat();
+          return false;
+        }
+        ctrl.enterSeat({ seats: [stoolSeat], seatIndex: 0, currentSeat: stoolSeat });
+        return true;
+      },
+      update() {},
+    });
   }
-  const stoolSeatW = toWorld(1.12, -0.2);
-  const stoolExitW = toWorld(0.25, -0.2);
-  const stoolSeat = {
-    label: "Tom's Bar Stool",
-    eyePos: new THREE.Vector3(stoolSeatW.x, baseY + FLOOR_Y + 1.48, stoolSeatW.z),
-    exitPos: new THREE.Vector3(stoolExitW.x, baseY + FLOOR_Y, stoolExitW.z),
-    forwardYaw: rotY - Math.PI * 0.5,
-  };
-  doors.push({
-    id: 'bar_stool_seat',
-    isVehicleSeat: true,
-    label: "Tom's Bar Stool",
-    isOpen: false,
-    chime: false,
-    worldPos: new THREE.Vector3(stoolSeatW.x, baseY + FLOOR_Y + 0.95, stoolSeatW.z),
-    getPromptText(ctrl) {
-      return ctrl?.seatedVehicle?.currentSeat === stoolSeat ? 'Stand Up from Bar Stool' : "Sit at Tom's Bar";
-    },
-    toggle(ctrl) {
-      if (!ctrl?.enterSeat) return false;
-      if (ctrl.seatedVehicle?.currentSeat === stoolSeat) {
-        ctrl.exitSeat();
-        return false;
-      }
-      ctrl.enterSeat({ seats: [stoolSeat], seatIndex: 0, currentSeat: stoolSeat });
-      return true;
-    },
-    update() {},
-  });
 
   // --- LEFT SIDE (-X): SEATING AREA WITH 3 SCARRED PUB TABLES & CHAIRS BY CURTAINED WINDOWS! ---
   for (const tz of [-4.4, -1.2, 2.2]) {
@@ -554,36 +560,54 @@ export function buildExactGasStationBar(lm, baseY) {
     }
     addLocalCollider(tx, tz, 0.7, 0.7, { ...WALL_COL, surfTopY: FLOOR_Y + 0.78 });
   }
-  // Sittable Left-Side Window Pub Table
-  const pubSeatW = toWorld(-2.65, -0.25);
-  const pubExitW = toWorld(-1.1, -0.25);
-  const pubSeat = {
-    label: 'Bar Window Table',
-    eyePos: new THREE.Vector3(pubSeatW.x, baseY + FLOOR_Y + 1.36, pubSeatW.z),
-    exitPos: new THREE.Vector3(pubExitW.x, baseY + FLOOR_Y, pubExitW.z),
-    forwardYaw: rotY,
-  };
-  doors.push({
-    id: 'bar_window_table_seat',
-    isVehicleSeat: true,
-    label: 'Bar Window Table',
-    isOpen: false,
-    chime: false,
-    worldPos: new THREE.Vector3(pubSeatW.x, baseY + FLOOR_Y + 0.85, pubSeatW.z),
-    getPromptText(ctrl) {
-      return ctrl?.seatedVehicle?.currentSeat === pubSeat ? 'Stand Up from Window Table' : 'Sit at Window Table';
-    },
-    toggle(ctrl) {
-      if (!ctrl?.enterSeat) return false;
-      if (ctrl.seatedVehicle?.currentSeat === pubSeat) {
-        ctrl.exitSeat();
-        return false;
-      }
-      ctrl.enterSeat({ seats: [pubSeat], seatIndex: 0, currentSeat: pubSeat });
-      return true;
-    },
-    update() {},
-  });
+  // Sittable Left-Side Window Pub Tables (ALL 3 tables with both chairs!)
+  const pubTableZs = [-4.4, -1.2, 2.2];
+  for (let ti = 0; ti < pubTableZs.length; ti++) {
+    const tz = pubTableZs[ti];
+    const pubNorthW = toWorld(-2.65, tz - 0.92);
+    const pubSouthW = toWorld(-2.65, tz + 0.92);
+    const pubExitW = toWorld(-1.25, tz);
+    const pubPromptW = toWorld(-2.0, tz);
+    const pubSeats = [
+      {
+        id: `bar_pub_${ti + 1}_north`,
+        label: `Window Table ${ti + 1} Chair`,
+        eyePos: new THREE.Vector3(pubNorthW.x, baseY + FLOOR_Y + 1.24, pubNorthW.z),
+        exitPos: new THREE.Vector3(pubExitW.x, baseY + FLOOR_Y, pubExitW.z),
+        forwardYaw: rotY + Math.PI,
+      },
+      {
+        id: `bar_pub_${ti + 1}_south`,
+        label: `Window Table ${ti + 1} Chair`,
+        eyePos: new THREE.Vector3(pubSouthW.x, baseY + FLOOR_Y + 1.24, pubSouthW.z),
+        exitPos: new THREE.Vector3(pubExitW.x, baseY + FLOOR_Y, pubExitW.z),
+        forwardYaw: rotY,
+      },
+    ];
+    doors.push({
+      id: `bar_window_table_seat_${ti + 1}`,
+      isVehicleSeat: true,
+      maxRange: 1.65,
+      label: `Window Table ${ti + 1}`,
+      isOpen: false,
+      chime: false,
+      worldPos: new THREE.Vector3(pubPromptW.x, baseY + FLOOR_Y + 0.85, pubPromptW.z),
+      getPromptText(ctrl) {
+        return ctrl?.seatedVehicle?.seats === pubSeats ? 'Stand Up from Chair' : 'Sit at Window Table';
+      },
+      toggle(ctrlArg) {
+        const ctrl = ctrlArg || window.__FROM_WORLD__?.controller;
+        if (!ctrl?.enterSeat) return false;
+        if (ctrl.seatedVehicle?.seats === pubSeats) {
+          ctrl.exitSeat();
+          return false;
+        }
+        ctrl.enterSeat({ seats: pubSeats, seatIndex: 0, currentSeat: pubSeats[0] });
+        return true;
+      },
+      update() {},
+    });
+  }
 
   // Oak Whiskey Barrels & Crates in rear-left corner
   for (const [bx, bz] of [[-3.6, -6.3], [-2.7, -6.3]]) {

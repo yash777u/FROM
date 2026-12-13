@@ -815,6 +815,7 @@ export function registerEnterableVehicle(
               speed: 0,
               driftAngle: 0,
               bodyRoll: 0,
+              appliedBodyRoll: 0,
               steerAngle: 0,
               fuel: driveOpts.initialFuel ?? 100,
               maxFuel: 100,
@@ -824,6 +825,7 @@ export function registerEnterableVehicle(
               fireTimer: 0,
               destroyed: false,
               explosionTimer: 0,
+              exitGrace: 0,
               outOfFuel: false,
               burnout: false,
               drifting: false,
@@ -833,28 +835,22 @@ export function registerEnterableVehicle(
           }
         : null;
 
+    if (driveOpts?.collider) {
+        driveOpts.collider.isVehicle = true;
+    }
+
     if (isDrivable) {
         vehicleGroup.userData.dynamic = true;
     }
 
+    const _seatEuler = new THREE.Euler(0, 0, 0, 'YXZ');
     const computeSeatWorld = (v, cx, cy, cz, cRotY) => {
-        const hasTilt =
-            Math.abs(vehicleGroup.rotation.x) > 0.001 || Math.abs(vehicleGroup.rotation.z) > 0.001;
-        if (hasTilt) {
-            vehicleGroup.updateMatrixWorld(true);
-            const wp = vehicleGroup.localToWorld(v.clone());
-            // When vehicleGroup sits inside a translated parent (e.g. motelPool or junkyard),
-            // if parent hasn't updated matrixWorld yet, offset manually
-            if (!vehicleGroup.parent) return wp;
-            return wp;
-        }
-        const cosR = Math.cos(cRotY);
-        const sinR = Math.sin(cRotY);
-        return new THREE.Vector3(
-            cx + v.x * cosR + v.z * sinR,
-            cy + v.y,
-            cz - v.x * sinR + v.z * cosR
-        );
+        _seatEuler.set(vehicleGroup.rotation.x || 0, cRotY, vehicleGroup.rotation.z || 0, 'YXZ');
+        const p = v.clone().applyEuler(_seatEuler);
+        p.x += cx;
+        p.y += cy;
+        p.z += cz;
+        return p;
     };
 
     const doorTimers = {};
@@ -881,19 +877,11 @@ export function registerEnterableVehicle(
         const cy = driveState ? driveState.y : worldY;
         const cz = driveState ? driveState.z : worldZ;
         const cRotY = driveState ? driveState.rotY : rotY;
-        const cosR = Math.cos(cRotY);
-        const sinR = Math.sin(cRotY);
-        const toW = (v) =>
-            new THREE.Vector3(
-                cx + v.x * cosR + v.z * sinR,
-                cy + v.y,
-                cz - v.x * sinR + v.z * cosR
-            );
         for (let i = 0; i < seatDefs.length; i++) {
-            worldSeats[i].eyePos.copy(toW(seatDefs[i].eyeLocal));
-            worldSeats[i].exitPos.copy(toW(seatDefs[i].exitLocal));
+            worldSeats[i].eyePos.copy(computeSeatWorld(seatDefs[i].eyeLocal, cx, cy, cz, cRotY));
+            worldSeats[i].exitPos.copy(computeSeatWorld(seatDefs[i].exitLocal, cx, cy, cz, cRotY));
             worldSeats[i].forwardYaw = cRotY + Math.PI;
-            seatInteractables[i].worldPos.copy(toW(seatDefs[i].promptLocal));
+            seatInteractables[i].worldPos.copy(computeSeatWorld(seatDefs[i].promptLocal, cx, cy, cz, cRotY));
         }
     };
 
@@ -1030,6 +1018,8 @@ export function registerEnterableVehicle(
         // Settle charred chassis slightly lower on blown tires
         vehicleGroup.rotation.z += 0.07;
         vehicleGroup.position.y -= 0.14;
+        st.y -= 0.14;
+        st.appliedBodyRoll = 0;
 
         // Auto-eject player safely if still inside when it explodes, and apply Vice City blast damage!
         const ctrl = controller || lastController || window.__FROM_WORLD__?.controller;
@@ -1145,7 +1135,7 @@ export function registerEnterableVehicle(
         }
 
         // Prevent a moving/coasting car from passing through the player on foot!
-        if (ctrl?.pos && !ctrl.seatedVehicle && !ctrl.isDead && ctrl.mode === 'walk') {
+        if (ctrl?.pos && !ctrl.seatedVehicle && !ctrl.isDead && ctrl.mode === 'walk' && (st.exitGrace ?? 0) <= 0) {
             const dxP = ctrl.pos.x - st.x;
             const dzP = ctrl.pos.z - st.z;
             const cosR = Math.cos(st.rotY);
@@ -1161,8 +1151,20 @@ export function registerEnterableVehicle(
                 let pushLz = 0;
                 if (ox < oz) pushLx = lxP >= 0 ? ox : -ox;
                 else pushLz = lzP >= 0 ? oz : -oz;
-                ctrl.pos.x += pushLx * cosR + pushLz * sinR;
-                ctrl.pos.z += -pushLx * sinR + pushLz * cosR;
+                const pushX = pushLx * cosR + pushLz * sinR;
+                const pushZ = -pushLx * sinR + pushLz * cosR;
+                if (ctrl._resolveCollisions) {
+                    const pushed = ctrl._resolveCollisions(
+                        ctrl.pos.x + pushX,
+                        ctrl.pos.z + pushZ,
+                        ctrl.logicalFootY
+                    );
+                    ctrl.pos.x = pushed.x;
+                    ctrl.pos.z = pushed.z;
+                } else {
+                    ctrl.pos.x += pushX;
+                    ctrl.pos.z += pushZ;
+                }
                 const impact = Math.abs(st.speed);
                 if (impact > 4.0) {
                     ctrl.damagePlayer?.(Math.min(60, (impact - 3.5) * 4.2), 'Hit by Vehicle');
@@ -1173,6 +1175,7 @@ export function registerEnterableVehicle(
 
         // Smooth lag-free terrain alignment + cornering body roll!
         const alpha = 1 - Math.exp(-14 * safeDt);
+        vehicleGroup.rotation.z -= st.appliedBodyRoll || 0;
         const targetY = alignVehicleToTerrain(
             vehicleGroup,
             st.x,
@@ -1184,7 +1187,8 @@ export function registerEnterableVehicle(
             alpha
         );
         st.y += (targetY - st.y) * alpha;
-        vehicleGroup.rotation.z += st.bodyRoll;
+        st.appliedBodyRoll = st.bodyRoll || 0;
+        vehicleGroup.rotation.z += st.appliedBodyRoll;
         vehicleGroup.position.set(st.x - parentOff.x, st.y - parentOff.y, st.z - parentOff.z);
 
         // Spin all 4 wheels proportionally to distance traveled
@@ -1437,6 +1441,7 @@ export function registerEnterableVehicle(
                     vehicleDriver,
                     vehicleLights,
                     vehicleGroup,
+                    collider: driveOpts?.collider || null,
                 });
                 return true;
             },
@@ -1474,6 +1479,9 @@ export function registerEnterableVehicle(
 
             if (driveState.crashCooldown > 0) {
                 driveState.crashCooldown = Math.max(0, driveState.crashCooldown - safeDt);
+            }
+            if (driveState.exitGrace > 0) {
+                driveState.exitGrace = Math.max(0, driveState.exitGrace - safeDt);
             }
             // Multi-stage Vice City engine damage smoke -> fire -> explosion -> smoldering ash!
             if (driveState.onFire && !driveState.destroyed) {

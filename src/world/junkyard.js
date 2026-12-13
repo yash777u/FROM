@@ -99,6 +99,7 @@ export function buildCarGraveyard(lm, baseY, textures) {
       hz: cfg.type === 'truck' ? 2.62 : 2.42,
       rotY: cfg.rotY,
       dynamic: !!cfg.drivable,
+      isVehicle: true,
     };
     colliders.push(carCol);
 
@@ -118,7 +119,10 @@ export function buildCarGraveyard(lm, baseY, textures) {
             frontZ,
             rearZ,
           }
-        : null
+        : {
+            drivable: false,
+            collider: carCol,
+          }
     );
     doors.push(...reg.doors);
     updaters.push(reg.update);

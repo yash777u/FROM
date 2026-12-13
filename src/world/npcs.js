@@ -1,12 +1,94 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from './terrain.js';
-import { buildDetailedCharacterRig, resolveEntityCollisions } from './characterModels.js';
+import {
+  buildDetailedCharacterRig,
+  getEntityFloorHeight,
+  moveEntityWithCollisions,
+} from './characterModels.js';
 import { triggerFromLoopEffect } from './fromLoop.js';
+
+/**
+ * Verified canonical shelter entry paths (porch stairs -> front door -> interior)
+ * and clean interior standing spots away from walls, furniture, and weapon spawns.
+ */
+const SHELTERS = {
+  colony_house: {
+    id: 'colony_house',
+    doorIds: ['colony_main_front_door', 'colony_inner_foyer_door'],
+    entryWaypoints: [
+      [-47.4, -129.0],
+      [-47.4, -135.5],
+      [-47.4, -138.4],
+      [-47.4, -141.6],
+    ],
+    interiorSpots: [
+      [-47.4, -142.4],
+      [-44.2, -142.2],
+      [-45.6, -144.6],
+      [-43.0, -144.2],
+      [-47.9, -143.8],
+      [-44.8, -141.2],
+    ],
+  },
+  post_office: {
+    id: 'post_office',
+    doorIds: ['post_office_front_door'],
+    entryWaypoints: [
+      [33.86, 77.2],
+      [33.86, 80.1],
+      [33.86, 82.8],
+    ],
+    interiorSpots: [
+      [34.2, 83.3],
+      [33.86, 83.8],
+    ],
+  },
+  diner: {
+    id: 'diner',
+    doorIds: ['diner_front_door'],
+    entryWaypoints: [
+      [-55.2, 78.6],
+      [-53.5, 78.6],
+      [-50.8, 78.6],
+      [-50.8, 81.6],
+    ],
+    interiorSpots: [
+      [-50.8, 82.0],
+      [-52.6, 82.2],
+    ],
+  },
+  clinic: {
+    id: 'clinic',
+    doorIds: ['clinic_front_door'],
+    entryWaypoints: [
+      [96.8, -101.1],
+      [100.3, -101.9],
+      [104.2, -102.8],
+    ],
+    interiorSpots: [
+      [104.4, -102.8],
+      [105.2, -101.4],
+    ],
+  },
+  church: {
+    id: 'church',
+    doorIds: ['church_front_door'],
+    entryWaypoints: [
+      [-87.0, 61.5],
+      [-87.0, 59.3],
+      [-87.0, 55.2],
+    ],
+    interiorSpots: [
+      [-87.0, 54.4],
+      [-87.0, 52.4],
+    ],
+  },
+};
 
 /**
  * 10 Canonical FROM Series Town Survivors (Smart NPCs):
  * - Patrol their authentic town zones during Day / Mist
- * - Hurry indoors to their canonical shelters before Nightfall
+ * - Enter canonical shelters cleanly through front doors before Nightfall
  * - Turn to face the player and share lore/warnings via [E] Talk
  * - Kristi Miller heals injured players at the Clinic
  */
@@ -20,8 +102,10 @@ const NPC_ROSTER = [
     bottom: 0x2c323b,
     hair: 0x1a1816,
     badge: 0xd9b84a,
-    waypoints: [[8, 66], [-6, 66], [12, 54]],
-    shelter: [14, 78], // Post Office / Sheriff's Office
+    waypoints: [[34, 72], [22, 68], [38, 70]],
+    shelterId: 'post_office',
+    shelterSlot: 0,
+    shelter: [34.2, 83.3],
     lines: [
       "Listen to me — once the sun goes down, you get inside and make sure a Talisman is hanging on the door.",
       "Every road out of this town loops straight back in. Nobody leaves. For now, we keep each other alive.",
@@ -38,8 +122,10 @@ const NPC_ROSTER = [
     bottom: 0x2c3b4c,
     hair: 0x8d7968,
     vest: 0x4b3f35,
-    waypoints: [[-34, -138], [-22, -138], [-32, -126]],
-    shelter: [-32, -149], // Colony House interior
+    waypoints: [[-47, -126], [-38, -124], [-52, -126]],
+    shelterId: 'colony_house',
+    shelterSlot: 0,
+    shelter: [-47.4, -142.4],
     lines: [
       "Welcome to Colony House. Up here we live together, work together, and survive together.",
       "We keep a Talisman hanging right by the front porch door. Don't you dare leave it open after dusk.",
@@ -56,8 +142,10 @@ const NPC_ROSTER = [
     bottom: 0x222730,
     hair: 0x161618,
     badge: 0xcfd6de,
-    waypoints: [[18, 64], [32, 66], [14, 68]],
-    shelter: [11, 78], // Post Office
+    waypoints: [[26, 68], [14, 67], [32, 73]],
+    shelterId: 'post_office',
+    shelterSlot: 1,
+    shelter: [33.86, 83.8],
     lines: [
       "I'm Deputy Kenny. If you're new here, check the Story & Rules board — it'll save your life.",
       "My mom runs the Diner across the road. Head there if you need a landmark to orient yourself.",
@@ -74,8 +162,10 @@ const NPC_ROSTER = [
     bottom: 0x2b2b30,
     hair: 0x1f1d1b,
     apron: 0xe6e2d8,
-    waypoints: [[-48, 72], [-42, 74], [-52, 76]],
-    shelter: [-47, 81], // Inside Liu's Diner
+    waypoints: [[-56, 72], [-48, 72], [-54, 75]],
+    shelterId: 'diner',
+    shelterSlot: 0,
+    shelter: [-50.8, 82.0],
     lines: [
       "Come inside the Diner anytime during the day. The jukebox turns on by itself sometimes… nobody knows why.",
       "There's a storage room in the back where we keep everything people left behind when they arrived.",
@@ -93,8 +183,10 @@ const NPC_ROSTER = [
     hair: 0x2a1f1a,
     stethoscope: true,
     healer: true,
-    waypoints: [[98, -104], [108, -100], [102, -96]],
-    shelter: [108, -106], // Inside Clinic
+    waypoints: [[92, -98], [96, -104], [88, -100]],
+    shelterId: 'clinic',
+    shelterSlot: 0,
+    shelter: [104.4, -102.8],
     lines: [
       "I'm Kristi — I run the Clinic here. Whenever you get hurt, come talk to me and I'll patch you right up.",
       "The Clinic basement has extra cots and supplies. Just watch your step going down the stairs.",
@@ -110,8 +202,10 @@ const NPC_ROSTER = [
     shirt: 0xcfc9bc,
     bottom: 0x262a30,
     hair: 0x1c1816,
-    waypoints: [[-36, 68], [-20, 68], [76, 56]],
-    shelter: [-44, 82], // Diner
+    waypoints: [[-44, 68], [-32, 68], [-50, 71]],
+    shelterId: 'diner',
+    shelterSlot: 1,
+    shelter: [-52.6, 82.2],
     lines: [
       "This place isn't random — there's a symbol painted inside the Monster Caves. Three intersecting roots.",
       "The power lines have no wires inside them and the lamps still glow! Someone engineered this nightmare.",
@@ -128,8 +222,10 @@ const NPC_ROSTER = [
     bottom: 0x3a3734,
     hair: 0x4a433d,
     backpack: 0x5b3b24,
-    waypoints: [[-48, -118], [-62, -104], [-40, -128]],
-    shelter: [-26, -148], // Colony House
+    waypoints: [[-58, -120], [-46, -118], [-62, -112]],
+    shelterId: 'colony_house',
+    shelterSlot: 1,
+    shelter: [-44.2, -142.2],
     lines: [
       "I've been here longer than anyone. When the trees start moving closer, bad things are about to happen.",
       "They sleep in the tunnels southwest of town during the day. Don't go down there… unless you're very quiet.",
@@ -145,8 +241,10 @@ const NPC_ROSTER = [
     shirt: 0xd4cfc4,
     bottom: 0x2a3644,
     hair: 0x1a1614,
-    waypoints: [[-18, -134], [-8, -124], [-24, -128]],
-    shelter: [-30, -145], // Colony House
+    waypoints: [[-34, -122], [-26, -118], [-40, -124]],
+    shelterId: 'colony_house',
+    shelterSlot: 2,
+    shelter: [-45.6, -144.6],
     lines: [
       "My dad runs Town, I live up here at Colony House with Fatima. Both places follow the same rule: survive the night.",
       "If you find a working car, watch the fuel gauge — gas doesn't last forever out here.",
@@ -163,8 +261,10 @@ const NPC_ROSTER = [
     bottom: 0x353c48,
     hair: 0x1e1714,
     longHair: true,
-    waypoints: [[-28, -134], [-38, -132], [-20, -136]],
-    shelter: [-28, -145], // Colony House
+    waypoints: [[-42, -128], [-32, -128], [-48, -124]],
+    shelterId: 'colony_house',
+    shelterSlot: 3,
+    shelter: [-43.0, -144.2],
     lines: [
       "I know how terrifying your first day here feels. Take a breath — you're not alone in Fromville.",
       "If you climb up to our top-floor room in Colony House, you can see the whole valley from the windows.",
@@ -181,8 +281,10 @@ const NPC_ROSTER = [
     bottom: 0x191a1d,
     hair: 0x1a1816,
     priestCollar: true,
-    waypoints: [[-80, 32], [-74, 42], [-84, 38]],
-    shelter: [-86, 36], // Old Stone Church
+    waypoints: [[-87, 64], [-78, 62], [-84, 66]],
+    shelterId: 'church',
+    shelterSlot: 0,
+    shelter: [-87.0, 54.4],
     lines: [
       "The Old Church has stood longer than anyone remembers. There's a cellar bunker beneath the floor if you need refuge.",
       "Fear is what those creatures feed on. Keep a clear mind, watch the clock, and respect the dark.",
@@ -193,10 +295,11 @@ const NPC_ROSTER = [
 ];
 
 export class TownNPCManager {
-  constructor(scene, doorsList, colliders = []) {
+  constructor(scene, doorsList, colliders = [], floorZones = []) {
     this.scene = scene;
     this.doorsList = doorsList;
     this.colliders = colliders;
+    this.floorZones = floorZones;
     this.group = new THREE.Group();
     this.group.name = 'FromTownSurvivors';
     this.scene.add(this.group);
@@ -206,11 +309,12 @@ export class TownNPCManager {
     this.townAlerted = false;
     this.witnessNpc = null;
     this.witnessTimer = 0;
+    this._carWorldPos = new THREE.Vector3();
 
     for (let i = 0; i < NPC_ROSTER.length; i++) {
       const spec = NPC_ROSTER[i];
       const start = spec.waypoints[0];
-      const y = getTerrainHeight(start[0], start[1]);
+      const y = getEntityFloorHeight(start[0], start[1], getTerrainHeight(start[0], start[1]), this.floorZones, getTerrainHeight);
       const rig = buildDetailedCharacterRig(spec, { isCreature: false });
       rig.root.position.set(start[0], y, start[1]);
       this.group.add(rig.root);
@@ -232,6 +336,13 @@ export class TownNPCManager {
         carryingTalisman: false,
         targetPickup: null,
         talkInteractable: null,
+        insideShelterId: null,
+        activeShelterTarget: null,
+        navQueue: [],
+        doorWaitTimer: 0,
+        stuckTimer: 0,
+        slideSign: i % 2 === 0 ? 1 : -1,
+        beingEatenBy: null,
       };
 
       // Register [E] Talk interactable into landmarks.doors
@@ -411,6 +522,113 @@ export class TownNPCManager {
       }));
   }
 
+  _isPointIndoors(x, z) {
+    if (!this.floorZones || !this.floorZones.length) return false;
+    for (let i = 0; i < this.floorZones.length; i++) {
+      const zone = this.floorZones[i];
+      if (!zone || zone.isCave || zone.isWater || typeof zone.containsAndHeight !== 'function') continue;
+      const res = zone.containsAndHeight(x, z);
+      if (res !== null && (!Array.isArray(res) || res.length > 0)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  _isNpcTrulyProtected(n, talismans) {
+    if (!this._isPointIndoors(n.x, n.z)) return false;
+    return talismans?.hasTalismanNear?.(n.x, n.z, 26) ?? false;
+  }
+
+  _openBlockingDoorNear(x, z, doorIds = null) {
+    if (!Array.isArray(this.doorsList)) return false;
+    let waitingForSwing = false;
+    for (let i = 0; i < this.doorsList.length; i++) {
+      const dr = this.doorsList[i];
+      if (!dr || dr.isBed || dr.isNpc || dr.isSeat || dr.isPortal || dr.isWeapon || dr.isCorpse || dr.isCurtain || !dr.worldPos) {
+        continue;
+      }
+      if (doorIds && doorIds.length && dr.id && !doorIds.includes(dr.id)) continue;
+      if (Math.hypot(dr.worldPos.x - x, dr.worldPos.z - z) < 2.35) {
+        if (!dr.isOpen) {
+          dr.toggle?.();
+        }
+        if ((dr.openAmount ?? 1) < 0.48) {
+          waitingForSwing = true;
+        }
+      }
+    }
+    return waitingForSwing;
+  }
+
+  _closeDoorsBehind(x, z, doorIds = null) {
+    if (!Array.isArray(this.doorsList)) return;
+    for (let di = 0; di < this.doorsList.length; di++) {
+      const dr = this.doorsList[di];
+      if (!dr || !dr.isOpen || dr.isBed || dr.isNpc || dr.isSeat || dr.isPortal || dr.isWeapon || dr.isCorpse || dr.isCurtain || !dr.worldPos) {
+        continue;
+      }
+      if (doorIds && doorIds.length && dr.id && !doorIds.includes(dr.id)) continue;
+      if (Math.hypot(dr.worldPos.x - x, dr.worldPos.z - z) < 4.8) {
+        dr.toggle?.();
+      }
+    }
+  }
+
+  _stepMoveWithSlide(n, tx, tz, step) {
+    const dx = tx - n.x;
+    const dz = tz - n.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const dirX = dx / d;
+    const dirZ = dz / d;
+    const resolved = moveEntityWithCollisions(
+      n.x,
+      n.z,
+      n.x + dirX * step,
+      n.z + dirZ * step,
+      n.y,
+      0.36,
+      this.colliders
+    );
+    const moved = Math.hypot(resolved.x - n.x, resolved.z - n.z);
+
+    if (resolved.hit && moved < step * 0.35) {
+      // Wall-slide perpendicular around building corners instead of freezing against walls
+      n.stuckTimer += 0.03;
+      if (n.stuckTimer > 0.75) {
+        n.slideSign *= -1;
+        n.stuckTimer = 0;
+      }
+      const perpX = -dirZ * n.slideSign;
+      const perpZ = dirX * n.slideSign;
+      const slideRes = moveEntityWithCollisions(
+        resolved.x,
+        resolved.z,
+        resolved.x + (perpX * 0.85 + dirX * 0.25) * step,
+        resolved.z + (perpZ * 0.85 + dirZ * 0.25) * step,
+        n.y,
+        0.36,
+        this.colliders
+      );
+      n.x = slideRes.x;
+      n.z = slideRes.z;
+    } else {
+      n.stuckTimer = Math.max(0, n.stuckTimer - 0.02);
+      n.x = resolved.x;
+      n.z = resolved.z;
+    }
+    n.y = getEntityFloorHeight(n.x, n.z, n.y, this.floorZones, getTerrainHeight);
+    n.yaw = Math.atan2(dx, dz);
+  }
+
+  _beginShelterRoute(n, shelterId, slotIdx = 0) {
+    const sh = SHELTERS[shelterId];
+    if (!sh) return;
+    n.activeShelterTarget = shelterId;
+    const spot = sh.interiorSpots[slotIdx % sh.interiorSpots.length];
+    n.navQueue = [...sh.entryWaypoints.map((p) => [...p]), [...spot]];
+  }
+
   update(
     dt,
     timeMode,
@@ -432,27 +650,31 @@ export class TownNPCManager {
     const drivingDriver = controller?.seatedVehicle?.vehicleDriver;
     const carSpeed = drivingDriver ? Math.abs(drivingDriver.state?.speed || 0) : 0;
     const carGroup = controller?.seatedVehicle?.vehicleGroup;
+    let carWx = null;
+    let carWz = null;
+    if (carGroup && !controller.isDead) {
+      if (drivingDriver?.state) {
+        carWx = drivingDriver.state.x;
+        carWz = drivingDriver.state.z;
+      } else {
+        carGroup.updateWorldMatrix(true, false);
+        carGroup.getWorldPosition(this._carWorldPos);
+        carWx = this._carWorldPos.x;
+        carWz = this._carWorldPos.z;
+      }
+    }
 
     // Witness sprinting to tell Sheriff Boyd / the whole Town!
     if (this.witnessNpc && !this.witnessNpc.dead && !this.townAlerted) {
       this.witnessTimer += safeDt;
       const w = this.witnessNpc;
-      // Run toward Post Office / Sheriff Boyd (8, 66)
-      const dx = 8 - w.x;
-      const dz = 66 - w.z;
+      // Run toward Post Office / Sheriff Boyd (34, 72)
+      const dx = 34 - w.x;
+      const dz = 72 - w.z;
       const d = Math.hypot(dx, dz) || 1;
-      const step = Math.min(d, 5.8 * safeDt);
-      const resolved = resolveEntityCollisions(
-        w.x + (dx / d) * step,
-        w.z + (dz / d) * step,
-        w.y,
-        0.38,
-        this.colliders
-      );
-      w.x = resolved.x;
-      w.z = resolved.z;
-      w.y = getTerrainHeight(w.x, w.z);
-      w.yaw = Math.atan2(dx, dz);
+      const step = Math.min(d, 5.4 * safeDt);
+      this._openBlockingDoorNear(w.x, w.z);
+      this._stepMoveWithSlide(w, 34, 72, step);
       w.state = 'Running to Tell Everyone!';
 
       // Once witness reaches town center or runs 4.5s shouting, EVERYONE knows and hunts you!
@@ -471,7 +693,7 @@ export class TownNPCManager {
       let bestD = 22;
       for (let i = 0; i < this.npcs.length; i++) {
         const n = this.npcs[i];
-        if (n.dead) continue;
+        if (n.dead || n.beingEatenBy) continue;
         const d = Math.hypot(playerPos.x - n.x, playerPos.z - n.z);
         if (d < bestD) {
           bestD = d;
@@ -483,6 +705,24 @@ export class TownNPCManager {
     for (let i = 0; i < this.npcs.length; i++) {
       const n = this.npcs[i];
       if (n.dead) continue;
+
+      // Terrified flailing pose while being grabbed & devoured by a Night Creature!
+      if (n.beingEatenBy) {
+        const m = n.beingEatenBy;
+        n.state = 'BEING DEVOURED!';
+        n.yaw = Math.atan2(m.x - n.x, m.z - n.z);
+        n.cycle += safeDt * 18;
+        const flail = Math.sin(n.cycle);
+        n.rig.leftArm.rotation.x = -2.2 + flail * 0.45;
+        n.rig.rightArm.rotation.x = -2.2 - flail * 0.45;
+        n.rig.leftLeg.rotation.x = flail * 0.25;
+        n.rig.rightLeg.rotation.x = -flail * 0.25;
+        n.rig.root.position.set(n.x, n.y, n.z);
+        n.rig.root.rotation.y = n.yaw;
+        if (n.talkInteractable) n.talkInteractable.worldPos.set(n.x, n.y + 1.15, n.z);
+        continue;
+      }
+
       if (n.punchTimer > 0) {
         n.punchTimer = Math.max(0, n.punchTimer - safeDt);
         n.rig.rightArm.rotation.x = -1.6 * (n.punchTimer / 0.45);
@@ -492,36 +732,32 @@ export class TownNPCManager {
       const distToPlayer = playerPos ? Math.hypot(playerPos.x - n.x, playerPos.z - n.z) : 999;
 
       // Solid Car Collision & Smart Car Dodging (cars NEVER pass through NPCs!)
-      if (carGroup && !controller.isDead) {
-        const cdx = n.x - carGroup.position.x;
-        const cdz = n.z - carGroup.position.z;
+      if (carWx !== null && carWz !== null) {
+        const cdx = n.x - carWx;
+        const cdz = n.z - carWz;
         const cd = Math.hypot(cdx, cdz) || 0.01;
         if (cd < 2.3) {
           if (carSpeed >= 3.8) {
-            // High-speed solid impact: slow car slightly & kill NPC -> triggers Witness & Manhunt!
             if (drivingDriver?.state) drivingDriver.state.speed *= 0.72;
             this.killNpc(n, 'Run Over by Car', corpses, playerPos);
             continue;
           } else {
-            // Low-speed solid bump: push NPC cleanly outside car hull so car NEVER passes through!
-            n.x = carGroup.position.x + (cdx / cd) * 2.45;
-            n.z = carGroup.position.z + (cdz / cd) * 2.45;
-            n.y = getTerrainHeight(n.x, n.z);
+            const pushed = moveEntityWithCollisions(
+              n.x,
+              n.z,
+              carWx + (cdx / cd) * 2.45,
+              carWz + (cdz / cd) * 2.45,
+              n.y,
+              0.36,
+              this.colliders
+            );
+            n.x = pushed.x;
+            n.z = pushed.z;
+            n.y = getEntityFloorHeight(n.x, n.z, n.y, this.floorZones, getTerrainHeight);
           }
         } else if (carSpeed > 2.2 && cd < 9.5) {
-          // Smart NPC actively steps sideways off the road to dodge an approaching car!
           n.state = 'Dodging Car!';
-          const dodgeStep = 3.8 * safeDt;
-          const resolved = resolveEntityCollisions(
-            n.x + (cdx / cd) * dodgeStep,
-            n.z + (cdz / cd) * dodgeStep,
-            n.y,
-            0.4,
-            this.colliders
-          );
-          n.x = resolved.x;
-          n.z = resolved.z;
-          n.y = getTerrainHeight(n.x, n.z);
+          this._stepMoveWithSlide(n, n.x + (cdx / cd) * 3.0, n.z + (cdz / cd) * 3.0, 3.8 * safeDt);
           n.yaw = Math.atan2(-cdx, -cdz);
           n.rig.root.position.set(n.x, n.y, n.z);
           n.rig.root.rotation.y = n.yaw;
@@ -552,17 +788,8 @@ export class TownNPCManager {
         const d = Math.hypot(dx, dz) || 1;
         n.yaw = Math.atan2(dx, dz);
         if (d > 1.85) {
-          const step = Math.min(d - 1.5, 5.4 * safeDt);
-          const resolved = resolveEntityCollisions(
-            n.x + (dx / d) * step,
-            n.z + (dz / d) * step,
-            n.y,
-            0.4,
-            this.colliders
-          );
-          n.x = resolved.x;
-          n.z = resolved.z;
-          n.y = getTerrainHeight(n.x, n.z);
+          this._openBlockingDoorNear(n.x, n.z);
+          this._stepMoveWithSlide(n, playerPos.x, playerPos.z, Math.min(d - 1.5, 5.2 * safeDt));
           n.cycle += safeDt * 10.5;
           const sw = Math.sin(n.cycle) * 0.68;
           n.rig.leftLeg.rotation.x = sw;
@@ -570,7 +797,6 @@ export class TownNPCManager {
           n.rig.leftArm.rotation.x = -sw * 0.65;
           n.rig.rightArm.rotation.x = sw * 0.65;
         } else {
-          // Caught the murderer -> lock player inside THE BOX for the night!
           theBox?.lockPlayerInBox?.(controller, atmosphere);
         }
         n.rig.root.position.set(n.x, n.y, n.z);
@@ -587,17 +813,8 @@ export class TownNPCManager {
         const d = Math.hypot(dx, dz);
         n.yaw = Math.atan2(dx, dz);
         if (d > 1.35) {
-          const step = Math.min(d - 1.1, 6.2 * safeDt);
-          const resolved = resolveEntityCollisions(
-            n.x + (dx / d) * step,
-            n.z + (dz / d) * step,
-            n.y,
-            0.42,
-            this.colliders
-          );
-          n.x = resolved.x;
-          n.z = resolved.z;
-          n.y = getTerrainHeight(n.x, n.z);
+          this._openBlockingDoorNear(n.x, n.z);
+          this._stepMoveWithSlide(n, playerPos.x, playerPos.z, Math.min(d - 1.1, 5.8 * safeDt));
           n.cycle += safeDt * 11;
           const sw = Math.sin(n.cycle) * 0.72;
           n.rig.leftLeg.rotation.x = sw;
@@ -605,7 +822,6 @@ export class TownNPCManager {
           n.rig.leftArm.rotation.x = -sw * 0.7;
           n.rig.rightArm.rotation.x = sw * 0.7;
         } else {
-          // Kick/Punch player to snap them out of the monster's trance!
           n.punchTimer = 0.45;
           controller.breakHypnotism?.(n.spec.name);
           this._showDialogue(
@@ -621,131 +837,153 @@ export class TownNPCManager {
       }
 
       let tx, tz, speed, activityState = null;
+      const homeSh = SHELTERS[n.spec.shelterId] || SHELTERS.colony_house;
+      const homeRef = homeSh.interiorSpots[0];
 
-      // 1. DUSK / NIGHT SMART SHELTERING: ONLY shelter inside a Talisman-protected house!
+      // 1. DUSK / NIGHT DOOR-AWARE SHELTERING
       if (isDark) {
-        const homeX = n.spec.shelter[0];
-        const homeZ = n.spec.shelter[1];
-        const homeHasTalisman = talismans?.hasTalismanNear?.(homeX, homeZ, 26) ?? true;
+        const homeHasTalisman = talismans?.hasTalismanNear?.(homeRef[0], homeRef[1], 26) ?? false;
 
         if (n.carryingTalisman && !homeHasTalisman && talismans) {
-          // Hang carried Talisman on home shelter door immediately!
-          const slot = talismans.findNearestUnprotectedGateSlot?.(homeX, homeZ, 24);
+          const slot = talismans.findNearestUnprotectedGateSlot?.(homeRef[0], homeRef[1], 24);
           if (slot) {
             tx = slot.worldPos.x;
             tz = slot.worldPos.z;
-            speed = 4.9;
+            speed = 3.9;
             activityState = 'Hanging Talisman Before Dark!';
             if (Math.hypot(tx - n.x, tz - n.z) < 2.6) {
               talismans.npcHangTalismanOnSlot(slot);
               n.carryingTalisman = false;
               triggerFromLoopEffect(`${n.spec.name} hung a Talisman on ${slot.label}!`);
+              n.activeShelterTarget = null;
             }
-          } else {
-            tx = homeX;
-            tz = homeZ;
-            speed = 4.8;
-          }
-        } else if (homeHasTalisman) {
-          tx = homeX;
-          tz = homeZ;
-          speed = 4.6;
-          activityState = 'Hurrying to Talisman Shelter';
-        } else {
-          // Home has NO Talisman! Smart NPC re-routes to the nearest Talisman-protected house (e.g. Colony House)!
-          const safeGates = talismans?.getSafeTalismanGatePositions?.() || [];
-          if (safeGates.length > 0) {
-            let bestG = safeGates[0];
-            let bestD = Infinity;
-            for (let g = 0; g < safeGates.length; g++) {
-              const gd = Math.hypot(safeGates[g].x - n.x, safeGates[g].z - n.z);
-              if (gd < bestD) {
-                bestD = gd;
-                bestG = safeGates[g];
-              }
-            }
-            // Step safely inside behind that protected gate (default Colony House interior if it's Colony Gate)
-            if (Math.hypot(bestG.x - (-32), bestG.z - (-149)) < 20) {
-              tx = -32 + ((i % 4) - 1.5) * 1.4;
-              tz = -149 + (i % 3) * 1.2;
-            } else {
-              tx = bestG.x;
-              tz = bestG.z;
-            }
-            speed = 5.0;
-            activityState = 'Running to Talisman House!';
-          } else {
-            tx = -32;
-            tz = -149;
-            speed = 4.8;
-            activityState = 'Seeking Shelter';
           }
         }
 
-        // If a Night Creature is dangerously close outdoors (< 15m), sprint faster!
-        if (monsters?.creatures?.length) {
+        if (!activityState) {
+          // If already inside a Talisman-protected building, stay safely inside!
+          if (this._isNpcTrulyProtected(n, talismans)) {
+            const spot =
+              (SHELTERS[n.insideShelterId || n.spec.shelterId] || homeSh).interiorSpots[
+                (n.spec.shelterSlot || 0) % (SHELTERS[n.insideShelterId || n.spec.shelterId] || homeSh).interiorSpots.length
+              ];
+            tx = spot[0];
+            tz = spot[1];
+            speed = 2.4;
+            activityState = 'Sheltered (Talisman Safe)';
+          } else {
+            // Decide target shelter: home if protected (or during dusk); at night without Talisman, flee to Colony House!
+            let desiredShelterId = n.spec.shelterId;
+            if (!homeHasTalisman) {
+              const colonySpot = SHELTERS.colony_house.interiorSpots[0];
+              const colonySafe = talismans?.hasTalismanNear?.(colonySpot[0], colonySpot[1], 26) ?? true;
+              if (colonySafe && (timeMode === 'night' || Math.hypot(colonySpot[0] - n.x, colonySpot[1] - n.z) < 85)) {
+                desiredShelterId = 'colony_house';
+              }
+            }
+
+            if (n.activeShelterTarget !== desiredShelterId) {
+              this._beginShelterRoute(n, desiredShelterId, i);
+            }
+
+            while (n.navQueue.length > 1) {
+              const wp = n.navQueue[0];
+              if (Math.hypot(wp[0] - n.x, wp[1] - n.z) < 1.15) {
+                n.navQueue.shift();
+              } else {
+                break;
+              }
+            }
+            const targetWp = n.navQueue[0] || homeRef;
+            tx = targetWp[0];
+            tz = targetWp[1];
+            speed = timeMode === 'night' ? 3.85 : 3.2;
+            activityState =
+              desiredShelterId === 'colony_house' && !homeHasTalisman
+                ? 'Fleeing to Colony House!'
+                : 'Hurrying to Shelter';
+          }
+        }
+
+        // Check if a Night Creature is dangerously close outdoors -> panic sprint!
+        if (monsters?.creatures?.length && !this._isPointIndoors(n.x, n.z)) {
           for (let m = 0; m < monsters.creatures.length; m++) {
             const c = monsters.creatures[m];
             if (c.dead || c.state === 'sleeping') continue;
-            if (Math.hypot(c.x - n.x, c.z - n.z) < 15) {
-              speed = 5.4;
-              activityState = 'Fleeing Monster to Shelter!';
+            if (Math.hypot(c.x - n.x, c.z - n.z) < 14) {
+              speed = 4.25;
+              activityState = 'Fleeing Monster!';
               break;
             }
           }
         }
       } else {
-        // 2. DAYTIME SMART AI: Find loose Talismans to fortify unprotected houses + perform daily town activities!
-        const homeX = n.spec.shelter[0];
-        const homeZ = n.spec.shelter[1];
-        const homeNeedsTalisman = talismans ? !talismans.hasTalismanNear?.(homeX, homeZ, 26) : false;
+        // 2. DAWN / DAYTIME: Exit shelter cleanly through front door, then patrol & gather Talismans!
+        n.activeShelterTarget = null;
+        if (this._isPointIndoors(n.x, n.z)) {
+          const sh = SHELTERS[n.insideShelterId || n.spec.shelterId] || homeSh;
+          if (!n.navQueue.length || n.state !== 'Exiting Shelter') {
+            n.navQueue = [...sh.entryWaypoints].reverse().map((p) => [...p]);
+          }
+          while (n.navQueue.length > 0 && Math.hypot(n.navQueue[0][0] - n.x, n.navQueue[0][1] - n.z) < 1.15) {
+            n.navQueue.shift();
+          }
+          if (n.navQueue.length > 0) {
+            tx = n.navQueue[0][0];
+            tz = n.navQueue[0][1];
+            speed = 2.4;
+            activityState = 'Exiting Shelter';
+          } else {
+            n.insideShelterId = null;
+          }
+        } else if (n.insideShelterId) {
+          this._closeDoorsBehind(n.x, n.z, SHELTERS[n.insideShelterId]?.doorIds);
+          n.insideShelterId = null;
+          n.navQueue = [];
+        }
 
-        if (n.carryingTalisman && talismans) {
-          const slot = talismans.findNearestUnprotectedGateSlot?.(homeX, homeZ, 26);
-          if (slot) {
-            tx = slot.worldPos.x;
-            tz = slot.worldPos.z;
-            speed = 2.6;
-            activityState = 'Fortifying Door with Talisman';
-            if (Math.hypot(tx - n.x, tz - n.z) < 2.6) {
-              talismans.npcHangTalismanOnSlot(slot);
-              n.carryingTalisman = false;
-              triggerFromLoopEffect(`${n.spec.name} fortified ${slot.label} with a Talisman!`);
-            }
-          } else {
-            n.carryingTalisman = false;
-            const wp = n.spec.waypoints[n.wpIndex % n.spec.waypoints.length];
-            tx = wp[0];
-            tz = wp[1];
-            speed = 1.7;
-          }
-        } else if (homeNeedsTalisman && talismans && (i % 2 === 0 || n.targetPickup)) {
-          // Smart NPC actively hunts for a nearby loose Talisman during the day!
-          if (!n.targetPickup || n.targetPickup.collected) {
-            n.targetPickup = talismans.findNearestLoosePickup?.(n.x, n.z, 95) || null;
-          }
-          if (n.targetPickup) {
-            tx = n.targetPickup.worldPos.x;
-            tz = n.targetPickup.worldPos.z;
-            speed = 2.45;
-            activityState = `Finding ${n.targetPickup.label}`;
-            if (Math.hypot(tx - n.x, tz - n.z) < 2.4) {
-              if (talismans.npcPickupTalisman(n.targetPickup)) {
-                n.carryingTalisman = true;
+        if (!activityState) {
+          const homeNeedsTalisman = talismans ? !talismans.hasTalismanNear?.(homeRef[0], homeRef[1], 26) : false;
+
+          if (n.carryingTalisman && talismans) {
+            const slot = talismans.findNearestUnprotectedGateSlot?.(homeRef[0], homeRef[1], 26);
+            if (slot) {
+              tx = slot.worldPos.x;
+              tz = slot.worldPos.z;
+              speed = 2.5;
+              activityState = 'Fortifying Door with Talisman';
+              if (Math.hypot(tx - n.x, tz - n.z) < 2.6) {
+                talismans.npcHangTalismanOnSlot(slot);
+                n.carryingTalisman = false;
+                triggerFromLoopEffect(`${n.spec.name} fortified ${slot.label} with a Talisman!`);
               }
-              n.targetPickup = null;
+            } else {
+              n.carryingTalisman = false;
             }
-          } else {
+          } else if (homeNeedsTalisman && talismans && (i % 2 === 0 || n.targetPickup)) {
+            if (!n.targetPickup || n.targetPickup.collected) {
+              n.targetPickup = talismans.findNearestLoosePickup?.(n.x, n.z, 95) || null;
+            }
+            if (n.targetPickup) {
+              tx = n.targetPickup.worldPos.x;
+              tz = n.targetPickup.worldPos.z;
+              speed = 2.4;
+              activityState = `Finding ${n.targetPickup.label}`;
+              if (Math.hypot(tx - n.x, tz - n.z) < 2.4) {
+                if (talismans.npcPickupTalisman(n.targetPickup)) {
+                  n.carryingTalisman = true;
+                }
+                n.targetPickup = null;
+              }
+            }
+          }
+
+          if (!activityState) {
             const wp = n.spec.waypoints[n.wpIndex % n.spec.waypoints.length];
             tx = wp[0];
             tz = wp[1];
-            speed = 1.7;
+            speed = 1.65;
           }
-        } else {
-          const wp = n.spec.waypoints[n.wpIndex % n.spec.waypoints.length];
-          tx = wp[0];
-          tz = wp[1];
-          speed = 1.7;
         }
       }
 
@@ -761,43 +999,40 @@ export class TownNPCManager {
         n.rig.rightLeg.rotation.x *= 0.85;
         n.rig.leftArm.rotation.x *= 0.85;
         n.rig.rightArm.rotation.x *= 0.85;
-      } else if (d > 1.1 && (isDark || activityState || n.pauseTimer <= 0)) {
+      } else if (d > 0.75 && (isDark || activityState || n.pauseTimer <= 0)) {
         n.state = activityState || (isDark ? 'Hurrying to Shelter' : 'Patrolling');
-        const step = Math.min(d, speed * safeDt);
-        const resolved = resolveEntityCollisions(
-          n.x + (dx / d) * step,
-          n.z + (dz / d) * step,
-          n.y,
-          0.38,
-          this.colliders
-        );
-        n.x = resolved.x;
-        n.z = resolved.z;
-        n.y = getTerrainHeight(n.x, n.z);
-        n.yaw = Math.atan2(dx, dz);
 
-        n.cycle += safeDt * (speed > 3.5 ? 8.8 : 4.8);
-        const sw = Math.sin(n.cycle) * (speed > 3.5 ? 0.65 : 0.42);
-        n.rig.leftLeg.rotation.x = sw;
-        n.rig.rightLeg.rotation.x = -sw;
-        n.rig.leftArm.rotation.x = -sw * 0.55;
-        n.rig.rightArm.rotation.x = sw * 0.55;
+        // Open any closed building door along the path and pause briefly until it swings open!
+        const activeSh = SHELTERS[n.activeShelterTarget || n.insideShelterId || n.spec.shelterId];
+        const waitingDoor = this._openBlockingDoorNear(n.x, n.z, activeSh?.doorIds);
+        if (waitingDoor) {
+          n.yaw = Math.atan2(dx, dz);
+          n.rig.leftLeg.rotation.x *= 0.8;
+          n.rig.rightLeg.rotation.x *= 0.8;
+        } else {
+          const step = Math.min(d, speed * safeDt);
+          this._stepMoveWithSlide(n, tx, tz, step);
+
+          n.cycle += safeDt * (speed > 3.2 ? 8.2 : 4.8);
+          const sw = Math.sin(n.cycle) * (speed > 3.2 ? 0.62 : 0.42);
+          n.rig.leftLeg.rotation.x = sw;
+          n.rig.rightLeg.rotation.x = -sw;
+          n.rig.leftArm.rotation.x = -sw * 0.55;
+          n.rig.rightArm.rotation.x = sw * 0.55;
+        }
       } else {
         if (isDark) {
-          n.state = 'Sheltered (Talisman Safe)';
-          // Close any open exterior door within 5m behind them so monsters can't slip in!
-          if (Array.isArray(this.doorsList)) {
-            for (let di = 0; di < this.doorsList.length; di++) {
-              const dr = this.doorsList[di];
-              if (dr && dr.isOpen && !dr.isBed && !dr.isNpc && !dr.isSeat && !dr.isPortal && dr.worldPos) {
-                if (Math.hypot(dr.worldPos.x - n.x, dr.worldPos.z - n.z) < 5.2) {
-                  dr.toggle?.();
-                }
-              }
-            }
+          const protectedNow = this._isNpcTrulyProtected(n, talismans);
+          if (this._isPointIndoors(n.x, n.z)) {
+            n.insideShelterId = n.activeShelterTarget || n.insideShelterId || n.spec.shelterId;
+            this._closeDoorsBehind(n.x, n.z, SHELTERS[n.insideShelterId]?.doorIds);
           }
+          n.state = protectedNow
+            ? 'Sheltered (Talisman Safe)'
+            : this._isPointIndoors(n.x, n.z)
+            ? 'Hiding (NO TALISMAN!)'
+            : 'Seeking Shelter';
         } else {
-          // Animated daytime work activity at their station!
           n.state = `Active · ${n.spec.role}`;
           n.cycle += safeDt * 2.2;
           n.rig.rightArm.rotation.x = -0.45 + Math.sin(n.cycle) * 0.25;

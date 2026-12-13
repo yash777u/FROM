@@ -101,6 +101,7 @@ export function buildTownLandmarks(textures) {
   const doors = [];
   const floorZones = [];
   const updatables = [];
+  const readyPromises = [];
   let monsterCaveInfo = null;
 
   // Shared materials
@@ -199,13 +200,14 @@ export function buildTownLandmarks(textures) {
       updatables.push((dt, timeMode, camPos) => ch.update(dt, timeMode, camPos));
       continue;
     } else if (lm.kind === 'diner') {
-      // Exact Enterable FROM / Mel's / Tian-Chen's Diner + Back Storage Room
+      // Exact Enterable FROM / Mel's / Tian-Chen's Diner + Back Storage Room (Blender GLB)
       const diner = buildExactDiner(lm, baseY, textures);
       group.add(diner.root);
       colliders.push(...diner.colliders);
       doors.push(...diner.doors);
       floorZones.push(...diner.floorZones);
       warmLightAnchors.push(diner.warmLightAnchor);
+      if (diner.loadPromise) readyPromises.push(diner.loadPromise);
       updatables.push((dt, timeMode, camPos) => diner.update(dt, timeMode, camPos));
       continue;
     } else if (lm.kind === 'motel_pool') {
@@ -239,13 +241,14 @@ export function buildTownLandmarks(textures) {
       updatables.push((dt, timeMode, camPos) => po.update(dt, timeMode, camPos));
       continue;
     } else if (lm.kind === 'house') {
-      // Enterable 2-story 1990s/2000s American town houses (Houses 1-5) with detailed interiors & exteriors
+      // AAA Blender 2-story 1990s/2000s town houses (Houses 1-5) sharing town_house.glb
       const house = buildTownHouse(lm, baseY, textures);
       group.add(house.root);
       colliders.push(...house.colliders);
       doors.push(...house.doors);
       floorZones.push(...house.floorZones);
       warmLightAnchors.push(house.warmLightAnchor);
+      if (house.loadPromise) readyPromises.push(house.loadPromise);
       updatables.push((dt, timeMode, camPos) => house.update(dt, timeMode, camPos));
       continue;
     } else if (lm.kind === 'gas_station') {
@@ -535,6 +538,7 @@ export function buildTownLandmarks(textures) {
     signGlowMats,
     warmLightAnchors,
     monsterCave: monsterCaveInfo,
+    readyPromises,
     update(dt, timeMode, cameraPos) {
       for (let i = 0; i < updatables.length; i++) {
         updatables[i](dt, timeMode, cameraPos);

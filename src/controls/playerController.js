@@ -51,6 +51,9 @@ export class PlayerController {
     this.isDead = false;
     this.cutsceneActive = false;
     this.horrorGrab = null;
+    this.hypnotized = false;
+    this.hypnotizeState = null;
+    this.imprisonedInBox = false;
     this.active = false;
     this.modalOpen = false;
 
@@ -80,6 +83,8 @@ export class PlayerController {
     this.lookTouchId = null;
     this.aerialTouches = new Map();
     this.prevPinchDist = 0;
+    this._activeVehPointers = new Map();
+    this._tmpVehWorldPos = new THREE.Vector3();
 
     // Player-attached flashlight + warm interior car cabin dome light (always visible=true so zero shader recompile!)
     this.flashlightOn = false;
@@ -124,15 +129,26 @@ export class PlayerController {
   _updateHealthHUD() {
     const fill = document.getElementById('player-hp-fill');
     const text = document.getElementById('player-hp-text');
+    const mobFill = document.getElementById('mobile-hp-fill');
+    const mobText = document.getElementById('mobile-hp-text');
     const pct = Math.max(0, Math.min(100, (this.health / this.maxHealth) * 100));
+    const hpColor =
+      pct <= 0 ? '#7a1614' : pct < 30 ? '#e0483e' : pct < 60 ? '#e8a848' : '#4ec978';
     if (fill) {
       fill.style.width = `${pct.toFixed(1)}%`;
-      fill.style.background =
-        pct <= 0 ? '#7a1614' : pct < 30 ? '#e0483e' : pct < 60 ? '#e8a848' : '#4ec978';
+      fill.style.background = hpColor;
     }
     if (text) {
       text.textContent = this.isDead ? 'DEAD' : `HP ${Math.ceil(this.health)}`;
       text.classList.toggle('low', pct < 35);
+    }
+    if (mobFill) {
+      mobFill.style.width = `${pct.toFixed(1)}%`;
+      mobFill.style.background = hpColor;
+    }
+    if (mobText) {
+      mobText.textContent = this.isDead ? '0' : `${Math.ceil(this.health)}`;
+      mobText.classList.toggle('low', pct < 35);
     }
     const sFill = document.getElementById('player-stam-fill');
     const sText = document.getElementById('player-stam-text');
@@ -155,6 +171,7 @@ export class PlayerController {
 
   startHorrorGrab(creature, damage = 54, duration = 2.15, humanReveal = false) {
     if (this.isDead || this.horrorGrab || this.cutsceneActive) return false;
+    if (this.seatedVehicle?.vehicleGroup?.userData?.hasCarTalisman) return false;
     this.hypnotized = false;
     this.hypnotizeState = null;
     document.getElementById('hypnotism-vignette')?.classList.remove('active');
@@ -181,6 +198,7 @@ export class PlayerController {
 
   startHypnotism(creature, targetPos = null) {
     if (this.isDead || this.hypnotized || this.horrorGrab) return false;
+    if (this.seatedVehicle?.vehicleGroup?.userData?.hasCarTalisman) return false;
     if (this.seatedVehicle) this.exitSeat();
     this.hypnotized = true;
     this.hypnotizeState = {
@@ -252,14 +270,21 @@ export class PlayerController {
   }
 
   respawnPlayer() {
+    this._resetTouchInputs();
+    this.keys.clear();
     this.health = this.maxHealth;
     this.stamina = this.maxStamina;
     this.exhausted = false;
     this.horrorGrab = null;
     this.hypnotized = false;
     this.hypnotizeState = null;
-    document.getElementById('horror-grab-vignette')?.classList.remove('active');
-    document.getElementById('hypnotism-vignette')?.classList.remove('active');
+    this.imprisonedInBox = false;
+    this._smoothCamDist = 3.2;
+    if (typeof document !== 'undefined') {
+      document.getElementById('horror-grab-vignette')?.classList.remove('active');
+      document.getElementById('hypnotism-vignette')?.classList.remove('active');
+      document.getElementById('damage-vignette')?.classList.remove('hit');
+    }
     this.isDead = false;
     this.velY = 0;
     this.grounded = true;
@@ -304,6 +329,27 @@ export class PlayerController {
     }
   }
 
+  _resetTouchInputs() {
+    this.joy = { x: 0, y: 0, active: false, id: null, cx: 0, cy: 0 };
+    if (typeof document !== 'undefined') {
+      const joyKnob = document.getElementById('joystick-knob');
+      if (joyKnob) joyKnob.style.transform = 'translate(0px, 0px)';
+      for (const id of ['veh-btn-gas', 'veh-btn-rev', 'veh-btn-left', 'veh-btn-right', 'veh-btn-brake']) {
+        document.getElementById(id)?.classList.remove('active');
+      }
+    }
+    this.vehInput.gas = false;
+    this.vehInput.rev = false;
+    this.vehInput.left = false;
+    this.vehInput.right = false;
+    this.vehInput.brake = false;
+    this._activeVehPointers.clear();
+    this.lookTouchId = null;
+    this.mouseDragging = false;
+    this.touchUp = false;
+    this.touchDown = false;
+  }
+
   setActive(active) {
     this.active = active;
     this._updateControlVisibility();
@@ -311,15 +357,28 @@ export class PlayerController {
 
   setModalOpen(open) {
     this.modalOpen = open;
+    if (open) {
+      this._resetTouchInputs();
+    }
     if (open && document.pointerLockElement === this.canvas) {
       document.exitPointerLock();
     }
   }
 
   enterSeat(seatState) {
+    this._resetTouchInputs();
     this.seatedVehicle = seatState;
+    if (typeof document !== 'undefined') {
+      document.body.classList.toggle(
+        'is-driving',
+        Boolean(seatState?.vehicleDriver && seatState?.currentSeat?.isDriver)
+      );
+    }
     const seat = seatState.currentSeat;
     this.pos.copy(seat.eyePos);
+    this.logicalFootY = seat.exitPos ? seat.exitPos.y : seat.eyePos.y - 1.25;
+    this.velY = 0;
+    this.grounded = true;
     this.yaw = seat.forwardYaw;
     // Level windshield horizon in 1st-person cockpit, slightly downward chase angle in 3rd-person!
     this.pitch = seatState.vehicleLights
@@ -327,6 +386,9 @@ export class PlayerController {
         ? -0.02
         : -0.2
       : -0.04;
+    if (!seatState.vehicleLights) {
+      this._smoothCamDist = Math.min(this._smoothCamDist, 1.65);
+    }
     this.bobPhase = 0;
     this._updateControlVisibility();
     this._syncCamera();
@@ -334,10 +396,17 @@ export class PlayerController {
 
   switchSeat() {
     if (!this.seatedVehicle || !this.seatedVehicle.seats?.length) return;
+    this._resetTouchInputs();
     const seats = this.seatedVehicle.seats;
     const nextIdx = (this.seatedVehicle.seatIndex + 1) % seats.length;
     this.seatedVehicle.seatIndex = nextIdx;
     this.seatedVehicle.currentSeat = seats[nextIdx];
+    if (typeof document !== 'undefined') {
+      document.body.classList.toggle(
+        'is-driving',
+        Boolean(this.seatedVehicle.vehicleDriver && this.seatedVehicle.currentSeat?.isDriver)
+      );
+    }
     this.pos.copy(seats[nextIdx].eyePos);
     this._updateControlVisibility();
     this._syncCamera();
@@ -345,36 +414,67 @@ export class PlayerController {
 
   exitSeat() {
     if (!this.seatedVehicle) return;
+    this._resetTouchInputs();
     const seat = this.seatedVehicle.currentSeat;
-    const vehPos = this.seatedVehicle.vehicleGroup?.position;
+    let vehWorldX = null;
+    let vehWorldZ = null;
+    const drvSt = this.seatedVehicle.vehicleDriver?.state;
+    if (drvSt) {
+      drvSt.exitGrace = 0.8;
+      vehWorldX = drvSt.x;
+      vehWorldZ = drvSt.z;
+    } else if (this.seatedVehicle.vehicleGroup) {
+      this.seatedVehicle.vehicleGroup.updateWorldMatrix(true, false);
+      this.seatedVehicle.vehicleGroup.getWorldPosition(this._tmpVehWorldPos);
+      vehWorldX = this._tmpVehWorldPos.x;
+      vehWorldZ = this._tmpVehWorldPos.z;
+    }
+    const vehRotY = drvSt ? drvSt.rotY : (this.seatedVehicle.vehicleGroup?.rotation?.y ?? 0);
     this.seatedVehicle.vehicleLights?.setInteriorGlow?.(false);
     this.seatedVehicle = null;
+    if (typeof document !== 'undefined') document.body.classList.remove('is-driving');
     if (seat?.exitPos) {
       let ex = seat.exitPos.x;
       let ez = seat.exitPos.z;
-      const groundHint = seat.exitPos.y + 0.6;
-      const ground = this.getWalkableHeight(ex, ez, groundHint);
-      // If driver-side exit is blocked by a wall/rock/other car, try opposite side & resolve collisions!
-      if (this._pointHitsCollider(ex, ez, ground, 0.32) && vehPos) {
-        const altX = 2 * vehPos.x - ex;
-        const altZ = 2 * vehPos.z - ez;
-        if (!this._pointHitsCollider(altX, altZ, ground, 0.32)) {
-          ex = altX;
-          ez = altZ;
+      const groundHint = seat.exitPos.y + 0.18;
+      let ground = this.getWalkableHeight(ex, ez, groundHint, true);
+      if (this._pointHitsCollider(ex, ez, ground, 0.32)) {
+        const candidates = [];
+        if (vehWorldX !== null) {
+          candidates.push(
+            { x: 2 * vehWorldX - ex, z: 2 * vehWorldZ - ez },
+            { x: vehWorldX - Math.sin(vehRotY) * 3.1, z: vehWorldZ - Math.cos(vehRotY) * 3.1 },
+            { x: vehWorldX + Math.sin(vehRotY) * 3.1, z: vehWorldZ + Math.cos(vehRotY) * 3.1 }
+          );
+        }
+        for (let i = 0; i < candidates.length; i++) {
+          const cand = candidates[i];
+          const candGround = this.getWalkableHeight(cand.x, cand.z, groundHint, true);
+          if (!this._pointHitsCollider(cand.x, cand.z, candGround, 0.32)) {
+            ex = cand.x;
+            ez = cand.z;
+            ground = candGround;
+            break;
+          }
         }
       }
       const resolved = this._resolveCollisions(ex, ez, ground);
-      const finalGround = this.getWalkableHeight(resolved.x, resolved.z, ground + 0.6);
+      const finalGround = this.getWalkableHeight(resolved.x, resolved.z, ground + 0.25, true);
+      this.velY = 0;
+      this.grounded = true;
       this.logicalFootY = finalGround;
       this.pos.set(resolved.x, finalGround + EYE_HEIGHT, resolved.z);
     }
+    this._smoothCamDist = Math.min(this._smoothCamDist, 3.0);
     this._updateControlVisibility();
     this._syncCamera();
   }
 
   setMode(mode) {
     if (mode === this.mode) return;
+    this._resetTouchInputs();
     if (this.seatedVehicle) this.exitSeat();
+    if (typeof document !== 'undefined') document.body.classList.remove('is-driving');
     if (document.pointerLockElement === this.canvas) {
       document.exitPointerLock();
     }
@@ -417,7 +517,7 @@ export class PlayerController {
     if (this.onFlashlightChange) this.onFlashlightChange(this.flashlightOn);
   }
 
-  getWalkableHeight(x, z, currentFootY = Infinity) {
+  getWalkableHeight(x, z, currentFootY = Infinity, ignoreFurniture = false) {
     let terrainSuppressed = false;
     const candidates = [];
     for (let i = 0; i < this.floorZones.length; i++) {
@@ -440,29 +540,31 @@ export class PlayerController {
     }
 
     // Standable furniture surfaces (beds, tables, counters tagged with surfTopY)
-    const cs = this._cellSize;
-    const gx = Math.floor(x / cs);
-    const gz = Math.floor(z / cs);
-    const bucket = this._colliderGrid.get((gx + 512) * 1024 + (gz + 512));
-    if (bucket) {
-      for (let i = 0; i < bucket.length; i++) {
-        const c = bucket[i];
-        if (c.surfTopY === undefined) continue;
-        const rawDx = x - c.x;
-        const rawDz = z - c.z;
-        const hx = Math.max(0.14, c.hx) + 0.16;
-        const hz = Math.max(0.14, c.hz) + 0.16;
-        let inside = false;
-        if (c.rotY && Math.abs(c.rotY) > 0.01) {
-          const cos = Math.cos(c.rotY);
-          const sin = Math.sin(c.rotY);
-          const lx = rawDx * cos - rawDz * sin;
-          const lz = rawDx * sin + rawDz * cos;
-          inside = Math.abs(lx) <= hx && Math.abs(lz) <= hz;
-        } else {
-          inside = Math.abs(rawDx) <= hx && Math.abs(rawDz) <= hz;
+    if (!ignoreFurniture) {
+      const cs = this._cellSize;
+      const gx = Math.floor(x / cs);
+      const gz = Math.floor(z / cs);
+      const bucket = this._colliderGrid.get((gx + 512) * 1024 + (gz + 512));
+      if (bucket) {
+        for (let i = 0; i < bucket.length; i++) {
+          const c = bucket[i];
+          if (c.surfTopY === undefined) continue;
+          const rawDx = x - c.x;
+          const rawDz = z - c.z;
+          const hx = Math.max(0.14, c.hx) + 0.16;
+          const hz = Math.max(0.14, c.hz) + 0.16;
+          let inside = false;
+          if (c.rotY && Math.abs(c.rotY) > 0.01) {
+            const cos = Math.cos(c.rotY);
+            const sin = Math.sin(c.rotY);
+            const lx = rawDx * cos - rawDz * sin;
+            const lz = rawDx * sin + rawDz * cos;
+            inside = Math.abs(lx) <= hx && Math.abs(lz) <= hz;
+          } else {
+            inside = Math.abs(rawDx) <= hx && Math.abs(rawDz) <= hz;
+          }
+          if (inside) candidates.push(c.surfTopY);
         }
-        if (inside) candidates.push(c.surfTopY);
       }
     }
 
@@ -478,11 +580,23 @@ export class PlayerController {
   }
 
   teleportTo(x, z, yaw = Math.PI) {
+    this._resetTouchInputs();
     if (this.seatedVehicle) this.exitSeat();
-    this.pos.x = x;
-    this.pos.z = z;
+    this.velY = 0;
+    this.grounded = true;
+    this.horrorGrab = null;
+    this.hypnotized = false;
+    this.hypnotizeState = null;
+    if (typeof document !== 'undefined') {
+      document.getElementById('horror-grab-vignette')?.classList.remove('active');
+      document.getElementById('hypnotism-vignette')?.classList.remove('active');
+    }
     const surfaceHint = getTerrainHeight(x, z) + 0.65;
-    const ground = this.getWalkableHeight(x, z, surfaceHint);
+    const rawGround = this.getWalkableHeight(x, z, surfaceHint, true);
+    const resolved = this._resolveCollisions(x, z, rawGround);
+    const ground = this.getWalkableHeight(resolved.x, resolved.z, surfaceHint, true);
+    this.pos.x = resolved.x;
+    this.pos.z = resolved.z;
     if (this.mode === 'aerial') {
       this.setMode('walk');
     }
@@ -570,14 +684,17 @@ export class PlayerController {
       if (this.modalOpen) return;
 
       if (code === 'KeyF') {
+        if (e.repeat) return;
         this.toggleFlashlight();
         return;
       }
       if (code === 'KeyH' && this.mode === 'walk' && this.seatedVehicle?.vehicleDriver) {
+        if (e.repeat) return;
         this.seatedVehicle.vehicleDriver.honk?.();
         return;
       }
       if (code === 'KeyV' && this.mode === 'walk') {
+        if (e.repeat) return;
         this.togglePerspective();
         return;
       }
@@ -586,6 +703,7 @@ export class PlayerController {
         this.jump();
       }
       if (code === 'KeyQ' && this.mode === 'walk' && this.seatedVehicle) {
+        if (e.repeat) return;
         this.switchSeat();
         return;
       }
@@ -598,6 +716,19 @@ export class PlayerController {
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
     });
+
+    window.addEventListener('blur', () => {
+      this._resetTouchInputs();
+      this.keys.clear();
+    });
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          this._resetTouchInputs();
+          this.keys.clear();
+        }
+      });
+    }
 
     // Desktop Mouse + Pointer Lock
     this.canvas.addEventListener('mousedown', (e) => {
@@ -910,35 +1041,44 @@ export class PlayerController {
       });
     }
 
-    // Bind On-Screen Driving Control Buttons (Pointer events -> 100% reliable on Mouse & Touch!)
+    // Bind On-Screen Driving Control Buttons (Multi-touch Pointer events -> 100% reliable on Mouse & Touch!)
+    const releaseVehPointer = (pointerId) => {
+      const info = this._activeVehPointers.get(pointerId);
+      if (!info) return;
+      this._activeVehPointers.delete(pointerId);
+      let stillHeld = false;
+      for (const v of this._activeVehPointers.values()) {
+        if (v.key === info.key) {
+          stillHeld = true;
+          break;
+        }
+      }
+      if (!stillHeld) {
+        this.vehInput[info.key] = false;
+        info.el?.classList.remove('active');
+      }
+    };
     const bindHold = (id, key) => {
       const el = document.getElementById(id);
       if (!el) return;
       const setOn = (e) => {
         e.preventDefault();
         e.stopPropagation();
+        el.setPointerCapture?.(e.pointerId);
+        this._activeVehPointers.set(e.pointerId, { key, el });
         this.vehInput[key] = true;
         el.classList.add('active');
       };
-      const setOff = () => {
-        this.vehInput[key] = false;
-        el.classList.remove('active');
+      const setOff = (e) => {
+        releaseVehPointer(e.pointerId);
       };
       el.addEventListener('pointerdown', setOn);
       el.addEventListener('pointerup', setOff);
-      el.addEventListener('pointerleave', setOff);
       el.addEventListener('pointercancel', setOff);
+      el.addEventListener('lostpointercapture', setOff);
     };
-    window.addEventListener('pointerup', () => {
-      this.vehInput.gas = false;
-      this.vehInput.rev = false;
-      this.vehInput.left = false;
-      this.vehInput.right = false;
-      this.vehInput.brake = false;
-      for (const id of ['veh-btn-gas', 'veh-btn-rev', 'veh-btn-left', 'veh-btn-right', 'veh-btn-brake']) {
-        document.getElementById(id)?.classList.remove('active');
-      }
-    });
+    window.addEventListener('pointerup', (e) => releaseVehPointer(e.pointerId));
+    window.addEventListener('pointercancel', (e) => releaseVehPointer(e.pointerId));
     bindHold('veh-btn-gas', 'gas');
     bindHold('veh-btn-rev', 'rev');
     bindHold('veh-btn-left', 'left');
@@ -981,6 +1121,25 @@ export class PlayerController {
         e.stopPropagation();
         if (performance.now() - lastVehLightTouch < 450) return;
         this.toggleFlashlight();
+      });
+    }
+    const vehSeatBtn = document.getElementById('veh-btn-seat');
+    if (vehSeatBtn) {
+      let lastVehSeatTouch = 0;
+      vehSeatBtn.addEventListener(
+        'touchstart',
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          lastVehSeatTouch = performance.now();
+          this.switchSeat();
+        },
+        { passive: false }
+      );
+      vehSeatBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (performance.now() - lastVehSeatTouch < 750) return;
+        this.switchSeat();
       });
     }
   }
@@ -1078,6 +1237,77 @@ export class PlayerController {
       return false;
     };
     return checkList(bucket) || checkList(this._dynamicColliders);
+  }
+
+  _pointInsideColliderBox(c, px, pz, pad = 0.06) {
+    const rawDx = px - c.x;
+    const rawDz = pz - c.z;
+    const hx = Math.max(0.14, c.hx) + pad;
+    const hz = Math.max(0.14, c.hz) + pad;
+    if (c.rotY && Math.abs(c.rotY) > 0.01) {
+      const cos = Math.cos(c.rotY);
+      const sin = Math.sin(c.rotY);
+      const lx = rawDx * cos - rawDz * sin;
+      const lz = rawDx * sin + rawDz * cos;
+      return Math.abs(lx) < hx && Math.abs(lz) < hz;
+    }
+    return Math.abs(rawDx) < hx && Math.abs(rawDz) < hz;
+  }
+
+  isLineBlockedByWall(ax, az, bx, bz, footY) {
+    const checkY = footY + 1.25;
+    const cs = this._cellSize;
+    for (const t of [0.25, 0.5, 0.75]) {
+      const px = ax + (bx - ax) * t;
+      const pz = az + (bz - az) * t;
+      const gx = Math.floor(px / cs);
+      const gz = Math.floor(pz / cs);
+      const bucket = this._colliderGrid.get((gx + 512) * 1024 + (gz + 512));
+      if (!bucket) continue;
+      for (let i = 0; i < bucket.length; i++) {
+        const c = bucket[i];
+        if (!c || c.surfTopY !== undefined) continue;
+        if (c.isVehicle) continue;
+        if (c.active && !c.active()) continue;
+        if (c.minY !== undefined && checkY < c.minY) continue;
+        if (c.maxY !== undefined && checkY > c.maxY) continue;
+        if (this._pointInsideColliderBox(c, bx, bz, 0.08)) continue;
+        if (this._pointInsideColliderBox(c, px, pz, 0.06)) return true;
+      }
+    }
+    return false;
+  }
+
+  isRayBlockedByWall(ax, az, bx, bz, footY) {
+    const dist = Math.hypot(bx - ax, bz - az);
+    const steps = Math.max(3, Math.min(80, Math.ceil(dist / 0.9)));
+    const checkY = footY + 1.25;
+    const cs = this._cellSize;
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const px = ax + (bx - ax) * t;
+      const pz = az + (bz - az) * t;
+      const gx = Math.floor(px / cs);
+      const gz = Math.floor(pz / cs);
+      const bucket = this._colliderGrid.get((gx + 512) * 1024 + (gz + 512));
+      if (!bucket) continue;
+      for (let k = 0; k < bucket.length; k++) {
+        const c = bucket[k];
+        if (!c || c.surfTopY !== undefined) continue;
+        if (c.isVehicle) continue;
+        if (c.active && !c.active()) continue;
+        if (c.minY !== undefined && checkY < c.minY) continue;
+        if (c.maxY !== undefined && checkY > c.maxY) continue;
+        if (
+          this._pointInsideColliderBox(c, ax, az, 0.08) ||
+          this._pointInsideColliderBox(c, bx, bz, 0.08)
+        ) {
+          continue;
+        }
+        if (this._pointInsideColliderBox(c, px, pz, 0.04)) return true;
+      }
+    }
+    return false;
   }
   _isIndoors(x, z) {
     for (let i = 0; i < this.floorZones.length; i++) {
@@ -1500,6 +1730,9 @@ export class PlayerController {
 
   _updateVehicleHUD(driveState) {
     const hud = document.getElementById('vehicle-hud');
+    if (typeof document !== 'undefined') {
+      document.body.classList.toggle('is-driving', Boolean(driveState));
+    }
     if (!hud) return;
     if (!driveState) {
       hud.classList.add('hidden');
@@ -1577,9 +1810,9 @@ export class PlayerController {
       // Glitch-free 3rd-person spring-arm camera with fine wall raycast, indoor ceiling clamp,
       // smooth damping, and automatic close-quarters character hide (zero clipping/distortion!).
       const isSeated = !!this.seatedVehicle?.currentSeat;
-      const isCarSeat = isSeated && !!this.seatedVehicle?.vehicleLights;
-      const isIndoors = !isSeated && this._isIndoors(this.pos.x, this.pos.z);
-      const targetDist = isCarSeat ? 5.6 : isSeated ? 2.4 : isIndoors ? 2.05 : 3.2;
+      const isCarSeat = isSeated && !!this.seatedVehicle?.vehicleGroup;
+      const isIndoors = !isCarSeat && this._isIndoors(this.pos.x, this.pos.z);
+      const targetDist = isCarSeat ? 5.6 : isSeated ? 1.65 : isIndoors ? 2.05 : 3.2;
       const baseRightOffset = isSeated ? 0.0 : isIndoors ? 0.16 : 0.26;
       const pivotY = isCarSeat ? this.pos.y + 0.88 : isSeated ? this.pos.y + 0.15 : this.logicalFootY + 1.56;
 
@@ -1597,7 +1830,10 @@ export class PlayerController {
 
       let desiredDist = targetDist;
       const samples = 20;
-      const camFootCheckY = this.logicalFootY + 0.35;
+      const camFootCheckY = isSeated ? this.logicalFootY + 1.05 : this.logicalFootY + 0.35;
+      const carIgnoreCol = isCarSeat
+        ? (this.seatedVehicle?.collider || this.seatedVehicle?.vehicleDriver?.state?.collider || null)
+        : null;
 
       for (let i = 1; i <= samples; i++) {
         const frac = i / samples;
@@ -1607,7 +1843,9 @@ export class PlayerController {
         const testY = pivotY + backY * dist;
 
         // Pull in immediately before hitting any wall, furniture, or ceiling!
-        const hitWall = !isSeated && this._pointHitsCollider(testX, testZ, camFootCheckY, 0.2);
+        const hitWall =
+          (!isCarSeat || carIgnoreCol || dist > 2.4) &&
+          this._pointHitsCollider(testX, testZ, camFootCheckY, 0.2, carIgnoreCol);
         const hitCeiling = isIndoors && testY > this.logicalFootY + 2.34;
         const hitFloor = testY < this.logicalFootY + 0.32;
         if (hitWall || hitCeiling || hitFloor) {
@@ -1638,7 +1876,7 @@ export class PlayerController {
 
       const minCamY = isIndoors
         ? this.logicalFootY + 0.38
-        : Math.min(this.logicalFootY + 0.45, getTerrainHeight(cx, cz) + 0.35);
+        : this.getWalkableHeight(cx, cz, this.logicalFootY + 0.85, true) + 0.35;
       if (cy < minCamY) cy = minCamY;
       if (isIndoors && cy > this.logicalFootY + 2.32) {
         cy = this.logicalFootY + 2.32;

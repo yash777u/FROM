@@ -79,6 +79,17 @@
       <!-- Top HUD Bar -->
       <header id="hud-top" class="hud-hidden">
         <div class="hud-left-stack">
+          <div id="mobile-vitals-pill" class="mobile-vitals-pill" aria-label="Vitals & Time">
+            <span class="mob-hp-heart">♥</span>
+            <div class="mob-hp-track">
+              <div id="mobile-hp-fill"></div>
+            </div>
+            <span id="mobile-hp-text" class="mob-hp-num">100</span>
+            <span class="mob-sep">·</span>
+            <span id="mobile-clock-chip" class="mob-clock">D1 08:30</span>
+            <span class="mob-sep">·</span>
+            <span class="mob-tal-chip">❖ <span id="mobile-talisman-count">0</span></span>
+          </div>
           <div class="layer-pill">
             <span class="dot-live"></span>
             <span class="layer-title" id="clock-chip">DAY 1 · 08:30 · DAYLIGHT</span>
@@ -129,6 +140,15 @@
 
         <div class="hud-right-stack">
           <button
+            id="btn-mobile-menu"
+            class="mobile-menu-btn"
+            type="button"
+            title="Menu & Optional HUD"
+            aria-label="Open Menu"
+          >
+            ☰
+          </button>
+          <button
             id="btn-fullscreen-top"
             class="fs-top-pill"
             type="button"
@@ -157,7 +177,7 @@
           <button class="tool-btn" id="btn-flashlight" type="button" title="Handheld Torch (F)">
             Torch
           </button>
-          <button class="tool-btn" id="btn-fullscreen" type="button" title="Toggle Fullscreen (G)">
+          <button class="tool-btn" id="btn-fullscreen" type="button" title="Toggle Fullscreen">
             ⛶ Full
           </button>
           <button class="tool-btn" id="btn-rules" type="button" title="Story, Rules & Survival Guide">
@@ -199,14 +219,16 @@
 
       <!-- Desktop Pointer-Lock Prompt / Crosshair -->
       <div id="crosshair" class="hidden"></div>
-      <button id="interact-prompt" class="interact-prompt hidden" type="button">
-        <span id="interact-key" class="interact-key">E</span>
-        <span id="interact-text">Open Diner Front Door</span>
-      </button>
-      <button id="talisman-prompt" class="talisman-prompt hidden" type="button">
-        <span class="interact-key">T</span>
-        <span id="talisman-prompt-text">Hang Talisman</span>
-      </button>
+      <div id="prompt-stack">
+        <button id="interact-prompt" class="interact-prompt hidden" type="button">
+          <span id="interact-key" class="interact-key">E</span>
+          <span id="interact-text">Open Diner Front Door</span>
+        </button>
+        <button id="talisman-prompt" class="talisman-prompt hidden" type="button">
+          <span class="interact-key">T</span>
+          <span id="talisman-prompt-text">Hang Talisman</span>
+        </button>
+      </div>
       <div id="vehicle-hud" class="vehicle-hud hidden" aria-live="polite">
         <div class="veh-top-row">
           <div class="veh-speed-box">
@@ -228,13 +250,20 @@
           </div>
         </div>
         <div class="veh-controls-row">
-          <button id="veh-btn-left" class="veh-ctrl-btn" type="button">◀ A</button>
-          <button id="veh-btn-right" class="veh-ctrl-btn" type="button">D ▶</button>
-          <button id="veh-btn-rev" class="veh-ctrl-btn" type="button">REV S</button>
-          <button id="veh-btn-brake" class="veh-ctrl-btn veh-brake" type="button">DRIFT</button>
-          <button id="veh-btn-gas" class="veh-ctrl-btn veh-gas" type="button">GAS W</button>
-          <button id="veh-btn-horn" class="veh-ctrl-btn" type="button">📯 H</button>
-          <button id="veh-btn-lights" class="veh-ctrl-btn" type="button">💡 F</button>
+          <div class="veh-ctrl-group veh-steer-group">
+            <button id="veh-btn-left" class="veh-ctrl-btn" type="button">◀ A</button>
+            <button id="veh-btn-right" class="veh-ctrl-btn" type="button">D ▶</button>
+          </div>
+          <div class="veh-ctrl-group veh-mid-group">
+            <button id="veh-btn-horn" class="veh-ctrl-btn" type="button">📯 H</button>
+            <button id="veh-btn-lights" class="veh-ctrl-btn" type="button">💡 F</button>
+            <button id="veh-btn-seat" class="veh-ctrl-btn" type="button" title="Switch Seat (Q)">⇄</button>
+          </div>
+          <div class="veh-ctrl-group veh-pedal-group">
+            <button id="veh-btn-rev" class="veh-ctrl-btn" type="button">REV S</button>
+            <button id="veh-btn-brake" class="veh-ctrl-btn veh-brake" type="button">DRIFT</button>
+            <button id="veh-btn-gas" class="veh-ctrl-btn veh-gas" type="button">GAS W</button>
+          </div>
         </div>
       </div>
       <div id="desktop-hint" class="hidden">
@@ -250,13 +279,53 @@
         </div>
         <div id="touch-look-zone"></div>
         <div id="touch-actions">
-          <button id="touch-view" class="touch-fab active" type="button">3RD</button>
           <button id="touch-jump" class="touch-fab" type="button">JMP</button>
           <button id="touch-sprint" class="touch-fab" type="button">RUN</button>
           <button id="touch-fire" class="touch-fab touch-fire-fab hidden" type="button">FIRE</button>
           <button id="touch-up" class="touch-fab hidden" type="button">▲</button>
           <button id="touch-down" class="touch-fab hidden" type="button">▼</button>
           <button id="touch-light" class="touch-fab" type="button">☀</button>
+        </div>
+      </div>
+
+      <!-- Mobile Quick Menu & Optional HUD Drawer -->
+      <div id="mobile-menu-drawer" class="modal-hidden" role="dialog" aria-modal="true" aria-label="Mobile Menu">
+        <div class="modal-backdrop" id="mobile-menu-backdrop"></div>
+        <div class="settings-panel mobile-menu-panel">
+          <div class="modal-header">
+            <div>
+              <h2>MENU &amp; OPTIONAL HUD</h2>
+              <p>Keep screen clean or toggle extra overlays</p>
+            </div>
+            <button id="close-mobile-menu-btn" class="close-btn" type="button">✕</button>
+          </div>
+          <div class="settings-body">
+            <div class="settings-section-title">QUICK ACTIONS</div>
+            <div class="mobile-action-grid">
+              <button id="mob-open-map" class="tool-btn" type="button">🗺 Town Map</button>
+              <button id="mob-toggle-view" class="tool-btn active" type="button">👁 3rd View</button>
+              <button id="mob-toggle-fs" class="tool-btn" type="button">⛶ Fullscreen</button>
+              <button id="mob-open-rules" class="tool-btn" type="button">📖 Story &amp; Rules</button>
+              <button id="mob-open-settings" class="tool-btn" type="button">⚙ Settings &amp; Dev</button>
+            </div>
+            <div class="settings-section-title">OPTIONAL HUD PANELS</div>
+            <div class="settings-row">
+              <span>Minimap</span>
+              <button id="mob-opt-minimap" class="tool-btn" type="button">Off</button>
+            </div>
+            <div class="settings-row">
+              <span>Location &amp; Objective</span>
+              <button id="mob-opt-info" class="tool-btn" type="button">Off</button>
+            </div>
+            <div class="settings-row">
+              <span>Weapons Backpack</span>
+              <button id="mob-opt-weapons" class="tool-btn" type="button">Off</button>
+            </div>
+            <div class="settings-row">
+              <span>Controls &amp; Dev Toolbar</span>
+              <button id="mob-opt-toolbar" class="tool-btn" type="button">Off</button>
+            </div>
+          </div>
         </div>
       </div>
 

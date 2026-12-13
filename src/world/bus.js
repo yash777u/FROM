@@ -567,15 +567,130 @@ export function buildExactBus(lm, baseY) {
   root.add(campLantern);
 
   // =========================================================================
-  // 6. DISTANCE-CULLED INTERIOR CABIN LIGHTING
+  // 6. DISTANCE-CULLED INTERIOR CABIN, HEADLIGHT & SWITCHABLE LIGHTING
   // =========================================================================
-  const frontCabinLight = new THREE.PointLight(0xd8eeff, 7, 11, 1.5);
-  frontCabinLight.position.set(0, CEIL_Y - 0.35, 3.2);
+  let busLightsOn = true;
+  let lastTimeMode = 'day';
+  let lastCamPos = null;
+
+  const frontCabinLight = new THREE.PointLight(0xd8eeff, 9, 18, 1.35);
+  frontCabinLight.position.set(0, CEIL_Y - 0.55, 3.2);
   root.add(frontCabinLight);
 
-  const rearCabinLight = new THREE.PointLight(0xd8eeff, 7, 11, 1.5);
-  rearCabinLight.position.set(0, CEIL_Y - 0.35, -2.6);
+  const rearCabinLight = new THREE.PointLight(0xd8eeff, 9, 18, 1.35);
+  rearCabinLight.position.set(0, CEIL_Y - 0.55, -2.6);
   root.add(rearCabinLight);
+
+  const headlightSpillLight = new THREE.PointLight(0xfff0cc, 0, 22, 1.4);
+  headlightSpillLight.position.set(0, 1.45, HL + 3.0);
+  root.add(headlightSpillLight);
+
+  const syncBusLights = (timeMode = lastTimeMode, cameraPos = lastCamPos) => {
+    lastTimeMode = timeMode || 'day';
+    lastCamPos = cameraPos;
+    const dx = cameraPos ? cameraPos.x - lm.x : 0;
+    const dz = cameraPos ? cameraPos.z - lm.z : 0;
+    const lit = dx * dx + dz * dz < 42 * 42;
+
+    if (busLightsOn) {
+      cabinLampMat.emissiveIntensity = 3.2;
+      headlightMat.emissiveIntensity = 3.6;
+      tailLightMat.emissiveIntensity = 2.8;
+      amberLightMat.emissiveIntensity = 2.2;
+      const cabInt = lastTimeMode === 'night' ? 18 : lastTimeMode === 'dusk' ? 14 : 9;
+      frontCabinLight.visible = lit;
+      rearCabinLight.visible = lit;
+      frontCabinLight.intensity = lit ? cabInt : 0;
+      rearCabinLight.intensity = lit ? cabInt : 0;
+      const headInt = lastTimeMode === 'night' ? 18 : lastTimeMode === 'dusk' ? 11 : 4;
+      headlightSpillLight.visible = lit;
+      headlightSpillLight.intensity = lit ? headInt : 0;
+    } else {
+      cabinLampMat.emissiveIntensity = 0.05;
+      headlightMat.emissiveIntensity = 0.05;
+      tailLightMat.emissiveIntensity = 0.05;
+      amberLightMat.emissiveIntensity = 0.05;
+      frontCabinLight.visible = false;
+      rearCabinLight.visible = false;
+      headlightSpillLight.visible = false;
+      frontCabinLight.intensity = 0;
+      rearCabinLight.intensity = 0;
+      headlightSpillLight.intensity = 0;
+    }
+  };
+
+  // Interactive Bus Light Switch by the driver dash
+  const switchW = toWorld(0.38, 5.75);
+  doors.push({
+    id: 'bus_light_switch',
+    isLightSwitch: true,
+    label: 'Bus Lights',
+    isOpen: true,
+    worldPos: new THREE.Vector3(switchW.x, baseY + CABIN_Y + 0.95, switchW.z),
+    maxRange: 2.8,
+    getPromptText: () => (busLightsOn ? 'Turn Off Bus Lights' : 'Turn On Bus Lights'),
+    toggle() {
+      busLightsOn = !busLightsOn;
+      this.isOpen = busLightsOn;
+      syncBusLights();
+      return busLightsOn;
+    },
+  });
+
+  // Sittable Bus Driver Seat (allows pressing F / Lights button for full headlight beam!)
+  const beamOriginW = toWorld(0, HL + 0.6);
+  const beamTargetW = toWorld(0, HL + 24);
+  const busVehicleLights = {
+    isOn: () => busLightsOn,
+    setInteriorGlow() {},
+    toggle(force) {
+      busLightsOn = typeof force === 'boolean' ? force : !busLightsOn;
+      syncBusLights();
+      return busLightsOn;
+    },
+    getBeamPose: () => ({
+      origin: new THREE.Vector3(beamOriginW.x, baseY + 1.0, beamOriginW.z),
+      target: new THREE.Vector3(beamTargetW.x, baseY + 0.2, beamTargetW.z),
+    }),
+  };
+
+  const seatPromptW = toWorld(0.45, 5.25);
+  const seatEyeW = toWorld(0.92, 5.25);
+  const seatExitW = toWorld(0.05, 5.15);
+  const busDriverSeat = {
+    id: 'bus_driver_seat',
+    label: 'Bus Driver Seat',
+    isDriver: false,
+    eyePos: new THREE.Vector3(seatEyeW.x, baseY + CABIN_Y + 1.18, seatEyeW.z),
+    exitPos: new THREE.Vector3(seatExitW.x, baseY + CABIN_Y, seatExitW.z),
+    forwardYaw: rotY + Math.PI,
+    pulseDoor: () => {},
+  };
+  doors.push({
+    id: 'bus_driver_seat_interact',
+    isVehicleSeat: true,
+    label: 'Bus Driver Seat',
+    isOpen: false,
+    worldPos: new THREE.Vector3(seatPromptW.x, baseY + CABIN_Y + 0.95, seatPromptW.z),
+    maxRange: 2.4,
+    getPromptText: (ctrl) =>
+      ctrl?.seatedVehicle?.currentSeat === busDriverSeat ? 'Stand Up from Bus Driver Seat' : 'Sit in Bus Driver Seat',
+    toggle(ctrlArg) {
+      const ctrl = ctrlArg || window.__FROM_WORLD__?.controller;
+      if (!ctrl?.enterSeat) return false;
+      if (ctrl.seatedVehicle?.currentSeat === busDriverSeat) {
+        ctrl.exitSeat();
+        return false;
+      }
+      ctrl.enterSeat({
+        seats: [busDriverSeat],
+        seatIndex: 0,
+        currentSeat: busDriverSeat,
+        vehicleLights: busVehicleLights,
+      });
+      return true;
+    },
+  });
 
   const warmAnchor = toWorld(0, 5.5);
 
@@ -590,18 +705,7 @@ export function buildExactBus(lm, baseY) {
     warmLightAnchor: new THREE.Vector3(warmAnchor.x, baseY + 2.2, warmAnchor.z),
     update(dt, timeMode, cameraPos) {
       busDoorObj.update(dt);
-
-      const dx = cameraPos ? cameraPos.x - lm.x : 0;
-      const dz = cameraPos ? cameraPos.z - lm.z : 0;
-      const lit = dx * dx + dz * dz < 34 * 34;
-
-      frontCabinLight.visible = lit;
-      rearCabinLight.visible = lit;
-      if (lit) {
-        const mult = timeMode === 'night' ? 1.3 : timeMode === 'dusk' ? 1.05 : 0.65;
-        frontCabinLight.intensity = 7 * mult;
-        rearCabinLight.intensity = 7 * mult;
-      }
+      syncBusLights(timeMode, cameraPos);
     },
   };
 }

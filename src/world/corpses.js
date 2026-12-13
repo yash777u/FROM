@@ -242,6 +242,7 @@ export class CorpseManager {
       label: 'Fallen Body',
       isOpen: false,
       chime: false,
+      canInteract: () => !corpse.buried,
       worldPos: new THREE.Vector3(x, footY + 0.65, z),
       getPromptText() {
         if (corpse.buried) return 'Buried Grave (Rest in Peace)';

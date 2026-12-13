@@ -992,25 +992,26 @@ export function buildColonyHouse(lm, baseY, textures) {
     box(0.09, 0.74, 0.09, tabX + lx, BASEMENT_Y + 0.37, tabZ + lz, darkWoodMat);
   }
   addLocalCollider(tabX, tabZ, 1.12, 0.72, { ...B_COL, surfTopY: BASEMENT_Y + 0.81 });
-  // Sittable Basement Artifact Table
-  const bTabSeatW = toWorld(tabX, tabZ);
-  const bTabExitW = toWorld(tabX, tabZ + 1.25);
+  // Sittable Basement Yellow Vinyl Chair beside Jade's Table (never sit inside cluttered tabletop props!)
+  const bTabSeatW = toWorld(tabX + 1.45, tabZ + 0.85);
+  const bTabExitW = toWorld(tabX + 1.45, tabZ - 0.1);
   const bTabSeat = {
-    id: 'colony_basement_table_seat',
-    label: 'Basement Table',
-    eyePos: new THREE.Vector3(bTabSeatW.x, baseY + BASEMENT_Y + 1.48, bTabSeatW.z),
+    id: 'colony_basement_chair_seat',
+    label: 'Basement Chair',
+    eyePos: new THREE.Vector3(bTabSeatW.x, baseY + BASEMENT_Y + 1.24, bTabSeatW.z),
     exitPos: new THREE.Vector3(bTabExitW.x, baseY + BASEMENT_Y, bTabExitW.z),
-    forwardYaw: rotY,
+    forwardYaw: rotY + Math.PI * 0.25,
   };
   doors.push({
     id: 'colony_sit_basement_table',
-    label: 'Basement Table',
+    label: 'Basement Chair',
     isVehicleSeat: true,
+    maxRange: 1.55,
     isOpen: false,
     chime: false,
-    worldPos: new THREE.Vector3(bTabSeatW.x, baseY + BASEMENT_Y + 0.9, bTabSeatW.z),
+    worldPos: new THREE.Vector3(bTabSeatW.x, baseY + BASEMENT_Y + 0.75, bTabSeatW.z),
     getPromptText(ctrl) {
-      return ctrl?.seatedVehicle?.currentSeat === bTabSeat ? 'Stand Up from Table' : 'Sit on Basement Table';
+      return ctrl?.seatedVehicle?.currentSeat === bTabSeat ? 'Stand Up from Chair' : 'Sit in Basement Chair';
     },
     toggle(ctrlArg) {
       const ctrl = ctrlArg || window.__FROM_WORLD__?.controller;
@@ -1904,38 +1905,43 @@ export function buildColonyHouse(lm, baseY, textures) {
     root.add(bowl);
   }
   addLocalCollider(-7.8, -1.2, 1.12, 2.68, { ...F1_COL, surfTopY: FLOOR1_Y + 0.84 });
-  // Sittable Colony House Dining Banquet Table
-  const cDinW = toWorld(-7.8, -1.2);
-  const cDinExitW = toWorld(-6.1, -1.2);
-  const cDinSeat = {
-    id: 'colony_dining_table_seat',
-    label: 'Dining Table',
-    eyePos: new THREE.Vector3(cDinW.x, baseY + FLOOR1_Y + 1.48, cDinW.z),
-    exitPos: new THREE.Vector3(cDinExitW.x, baseY + FLOOR1_Y, cDinExitW.z),
-    forwardYaw: rotY + Math.PI * 0.5,
-  };
-  doors.push({
-    id: 'colony_sit_dining_table',
-    label: 'Dining Table',
-    isVehicleSeat: true,
-    isOpen: false,
-    chime: false,
-    worldPos: new THREE.Vector3(cDinW.x, baseY + FLOOR1_Y + 0.95, cDinW.z),
-    getPromptText(ctrl) {
-      return ctrl?.seatedVehicle?.currentSeat === cDinSeat ? 'Stand Up from Table' : 'Sit on Dining Table';
-    },
-    toggle(ctrlArg) {
-      const ctrl = ctrlArg || window.__FROM_WORLD__?.controller;
-      if (!ctrl?.enterSeat) return false;
-      if (ctrl.seatedVehicle?.currentSeat === cDinSeat) {
-        ctrl.exitSeat();
-        return false;
-      }
-      ctrl.enterSeat({ seats: [cDinSeat], seatIndex: 0, currentSeat: cDinSeat });
-      return true;
-    },
-    update() {},
-  });
+  // Individually Sittable East-Side Dining Chairs along Colony House Banquet Table
+  const cChairZs = [-2.8, -1.7, -0.6, 0.5];
+  for (let ci = 0; ci < cChairZs.length; ci++) {
+    const cz = cChairZs[ci];
+    const cDinW = toWorld(-6.55, cz);
+    const cDinExitW = toWorld(-5.65, cz);
+    const cDinSeat = {
+      id: `colony_dining_chair_${ci + 1}`,
+      label: 'Dining Chair',
+      eyePos: new THREE.Vector3(cDinW.x, baseY + FLOOR1_Y + 1.24, cDinW.z),
+      exitPos: new THREE.Vector3(cDinExitW.x, baseY + FLOOR1_Y, cDinExitW.z),
+      forwardYaw: rotY + Math.PI * 0.5,
+    };
+    doors.push({
+      id: `colony_sit_dining_chair_${ci + 1}`,
+      label: 'Dining Chair',
+      isVehicleSeat: true,
+      maxRange: 1.45,
+      isOpen: false,
+      chime: false,
+      worldPos: new THREE.Vector3(cDinW.x, baseY + FLOOR1_Y + 0.75, cDinW.z),
+      getPromptText(ctrl) {
+        return ctrl?.seatedVehicle?.currentSeat === cDinSeat ? 'Stand Up from Chair' : 'Sit on Dining Chair';
+      },
+      toggle(ctrlArg) {
+        const ctrl = ctrlArg || window.__FROM_WORLD__?.controller;
+        if (!ctrl?.enterSeat) return false;
+        if (ctrl.seatedVehicle?.currentSeat === cDinSeat) {
+          ctrl.exitSeat();
+          return false;
+        }
+        ctrl.enterSeat({ seats: [cDinSeat], seatIndex: 0, currentSeat: cDinSeat });
+        return true;
+      },
+      update() {},
+    });
+  }
   for (const cz of [-2.8, -1.7, -0.6, 0.5]) {
     for (const sx of [-1.25, 1.25]) {
       box(0.46, 0.46, 0.46, -7.8 + sx, FLOOR1_Y + 0.23, cz, wainscotMat);
