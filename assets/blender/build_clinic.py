@@ -119,8 +119,8 @@ def build_from_clinic(
             double=double,
         )
 
-    reg_pbr("Mat_ClinicSiding", lambda: fl.tex_school_siding(rng, S=1024, rows=14, cols=6),
-            roughness=0.86, nrm_strength=1.15)
+    reg_pbr("Mat_ClinicSiding", lambda: fl.tex_school_siding(rng, S=1024, rows=20, cols=1, base=(0.66, 0.68, 0.65)),
+            roughness=0.84, nrm_strength=1.05)
     reg_pbr("Mat_ClinicBrick", lambda: fl.tex_brick_weathered(rng, S=512, rows=12, per=5),
             roughness=0.88, nrm_strength=1.2)
     reg_pbr("Mat_ClinicConcrete", lambda: fl.tex_concrete(rng, S=512, tint=(0.48, 0.47, 0.43)),
@@ -149,8 +149,8 @@ def build_from_clinic(
             roughness=0.88, nrm_strength=0.75, double=True)
     reg_pbr("Mat_ClinicAmbLivery", lambda: fl.tex_ambulance_livery(rng, 1024),
             metallic=0.14, roughness=0.44, nrm_strength=0.7)
-    reg_pbr("Mat_ClinicTransomSign", lambda: fl.tex_clinic_sign(rng, "ELEMENTARY", "HIGH SCHOOL", bg=(0.14, 0.18, 0.19), fg=(0.84, 0.88, 0.85)),
-            roughness=0.68, nrm_strength=0.5)
+    reg_pbr("Mat_ClinicTransomSign", lambda: fl.tex_clinic_sign(rng, "T.R.O.Y. CLINIC", "HIGH SCHOOL", bg=(0.12, 0.17, 0.19), fg=(0.92, 0.94, 0.89)),
+            roughness=0.58, nrm_strength=0.45)
     reg_pbr("Mat_ClinicWestSign", lambda: fl.tex_clinic_sign(rng, "ELEMENTARY HIGH SCHOOL", "", bg=(0.43, 0.39, 0.31), fg=(0.86, 0.83, 0.74)),
             roughness=0.86, nrm_strength=0.7)
 
@@ -307,7 +307,7 @@ def build_from_clinic(
     # =========================================================================
     # 3. EXTERIOR SHELL, FOUNDATION, STEPS, WHEELCHAIR RAMP & FLAT ROOF
     # =========================================================================
-    fnd_bot, fnd_top = -4.2, FLOOR_Y - 0.02
+    fnd_bot, fnd_top = -4.2, FLOOR_Y + 0.02
     bwall_h = fnd_top - fnd_bot
     bwall_mid_y = (fnd_bot + fnd_top) * 0.5
     mb_ext.box(W + 0.40, bwall_h, 0.48, 0.0, bwall_mid_y, HD, "Mat_ClinicConcrete", uv=0.22)
@@ -315,21 +315,23 @@ def build_from_clinic(
     mb_ext.box(0.48, bwall_h, D + 0.40, -HW, bwall_mid_y, 0.0, "Mat_ClinicConcrete", uv=0.22)
     mb_ext.box(0.48, bwall_h, D + 0.40, HW, bwall_mid_y, 0.0, "Mat_ClinicConcrete", uv=0.22)
     # Architectural concrete water-table belt course at FLOOR_Y
-    mb_ext.box(W + 0.52, 0.10, 0.54, 0.0, FLOOR_Y - 0.04, HD, "Mat_ClinicConcrete", bevel=0.015)
-    mb_ext.box(W + 0.52, 0.10, 0.54, 0.0, FLOOR_Y - 0.04, -HD, "Mat_ClinicConcrete", bevel=0.015)
-    mb_ext.box(0.54, 0.10, D + 0.52, -HW, FLOOR_Y - 0.04, 0.0, "Mat_ClinicConcrete", bevel=0.015)
-    mb_ext.box(0.54, 0.10, D + 0.52, HW, FLOOR_Y - 0.04, 0.0, "Mat_ClinicConcrete", bevel=0.015)
+    mb_ext.box(W + 0.54, 0.12, 0.56, 0.0, FLOOR_Y - 0.03, HD, "Mat_ClinicConcrete", bevel=0.015)
+    mb_ext.box(W + 0.54, 0.12, 0.56, 0.0, FLOOR_Y - 0.03, -HD, "Mat_ClinicConcrete", bevel=0.015)
+    mb_ext.box(0.56, 0.12, D + 0.54, -HW, FLOOR_Y - 0.03, 0.0, "Mat_ClinicConcrete", bevel=0.015)
+    mb_ext.box(0.56, 0.12, D + 0.54, HW, FLOOR_Y - 0.03, 0.0, "Mat_ClinicConcrete", bevel=0.015)
 
-    # Split ground-floor slab around Basement Stairwell (BS_X_TOP..BS_X_BOT, BS_Z_MIN..BS_Z_MAX)
-    mb_int.box(W - 0.4, 0.18, D - 0.4, 0.0, BASEMENT_Y - 0.09, 0.0, "Mat_ClinicBaseFloor", uv=0.25)
-    f_west_w = BS_X_TOP - (-HW)
-    mb_int.box(f_west_w, 0.14, D - 0.2, -HW + f_west_w * 0.5, FLOOR_Y - 0.07, 0.0, "Mat_ClinicFloorTile", uv=0.35)
-    f_east_w = HW - BS_X_BOT
-    mb_int.box(f_east_w, 0.14, D - 0.2, BS_X_BOT + f_east_w * 0.5, FLOOR_Y - 0.07, 0.0, "Mat_ClinicFloorTile", uv=0.35)
-    f_north_d = BS_Z_MIN - (-HD)
-    mb_int.box(BS_X_BOT - BS_X_TOP, 0.14, f_north_d, (BS_X_TOP + BS_X_BOT) * 0.5, FLOOR_Y - 0.07, -HD + f_north_d * 0.5, "Mat_ClinicFloorTile", uv=0.35)
-    f_south_d = HD - BS_Z_MAX
+    # Split ground-floor slab around Basement Stairwell (inset cleanly inside ext walls!)
+    mb_int.box(W - 0.48, 0.18, D - 0.48, 0.0, BASEMENT_Y - 0.09, 0.0, "Mat_ClinicBaseFloor", uv=0.25)
+    f_west_w = BS_X_TOP - (-HW + 0.24)
+    mb_int.box(f_west_w, 0.14, D - 0.48, -HW + 0.24 + f_west_w * 0.5, FLOOR_Y - 0.07, 0.0, "Mat_ClinicFloorTile", uv=0.35)
+    f_east_w = (HW - 0.24) - BS_X_BOT
+    mb_int.box(f_east_w, 0.14, D - 0.48, BS_X_BOT + f_east_w * 0.5, FLOOR_Y - 0.07, 0.0, "Mat_ClinicFloorTile", uv=0.35)
+    f_north_d = BS_Z_MIN - (-HD + 0.24)
+    mb_int.box(BS_X_BOT - BS_X_TOP, 0.14, f_north_d, (BS_X_TOP + BS_X_BOT) * 0.5, FLOOR_Y - 0.07, -HD + 0.24 + f_north_d * 0.5, "Mat_ClinicFloorTile", uv=0.35)
+    f_south_d = (HD - 0.24) - BS_Z_MAX
     mb_int.box(BS_X_BOT - BS_X_TOP, 0.14, f_south_d, (BS_X_TOP + BS_X_BOT) * 0.5, FLOOR_Y - 0.07, BS_Z_MAX + f_south_d * 0.5, "Mat_ClinicFloorTile", uv=0.35)
+    # Recessed vestibule entry floor extension (-4.4..+1.2, +6.65..+9.0)
+    mb_ext.box(5.68, 0.18, 2.40, -1.6, FLOOR_Y - 0.09, HD - 1.2, "Mat_ClinicConcrete", uv=0.30)
 
     # Basement interior CMU walls
     mb_int.box(W - 0.5, FLOOR_Y - BASEMENT_Y, 0.08, 0.0, (FLOOR_Y + BASEMENT_Y) * 0.5, -HD + 0.24, "Mat_ClinicCMU", uv=0.28)
@@ -357,55 +359,61 @@ def build_from_clinic(
     mid_y = FLOOR_Y + WALL_H * 0.5
 
     # Front-Left Wing (x: -14.0 .. -4.4): 4 Tall Multi-Pane School Windows (watertight piers)
-    mb_ext.box(9.6, 1.05, 0.28, -9.2, FLOOR_Y + 0.52, HD, "Mat_ClinicSiding", uv=0.22)
-    mb_int.box(9.6, 1.05, 0.08, -9.2, FLOOR_Y + 0.52, HD - 0.18, "Mat_ClinicCMU", uv=0.28)
-    mb_ext.box(9.6, 0.72, 0.28, -9.2, CEIL_Y - 0.36, HD, "Mat_ClinicSiding", uv=0.22)
-    mb_int.box(9.6, 0.72, 0.08, -9.2, CEIL_Y - 0.36, HD - 0.18, "Mat_ClinicCMU", uv=0.28)
-    for px, pw in [(-13.65, 0.72), (-11.40, 0.62), (-9.20, 0.62), (-7.00, 0.62), (-4.75, 0.72)]:
-        mb_ext.box(pw, WALL_H, 0.30, px, mid_y, HD, "Mat_ClinicSiding", uv=0.22)
-        mb_int.box(pw, WALL_H, 0.08, px, mid_y, HD - 0.18, "Mat_ClinicCMU", uv=0.28)
+    mb_ext.box(9.6, 1.12, 0.28, -9.2, FLOOR_Y + 0.54, HD, "Mat_ClinicSiding", uv=0.42)
+    mb_int.box(9.6, 1.12, 0.08, -9.2, FLOOR_Y + 0.54, HD - 0.18, "Mat_ClinicCMU", uv=0.42)
+    mb_ext.box(9.6, 0.80, 0.28, -9.2, CEIL_Y - 0.40, HD, "Mat_ClinicSiding", uv=0.42)
+    mb_int.box(9.6, 0.80, 0.08, -9.2, CEIL_Y - 0.40, HD - 0.18, "Mat_ClinicCMU", uv=0.42)
+    for px, pw in [(-13.68, 0.84), (-11.40, 0.72), (-9.20, 0.72), (-7.00, 0.72), (-4.72, 0.78)]:
+        mb_ext.box(pw, WALL_H + 0.06, 0.30, px, mid_y, HD, "Mat_ClinicSiding", uv=0.42)
+        mb_int.box(pw, WALL_H + 0.06, 0.08, px, mid_y, HD - 0.18, "Mat_ClinicCMU", uv=0.42)
     for wx in (-12.5, -10.3, -8.1, -5.9):
-        add_framed_window(wx, FLOOR_Y + 2.16, HD, 1.60, 2.24, axis='z', mullions=3, with_drape=True, drape_in=-0.16)
+        add_framed_window(wx, FLOOR_Y + 2.16, HD, 1.62, 2.24, axis='z', mullions=3, with_drape=True, drape_in=-0.16)
 
-    # Recessed Corner Entry Vestibule (x: -4.4..+1.2, z: +6.65..+9.0) + Square White Corner Column
-    mb_ext.box(0.28, WALL_H, 2.40, -4.4, mid_y, HD - 1.2, "Mat_ClinicSiding", uv=0.22)
-    mb_int.box(0.08, WALL_H, 2.40, -4.22, mid_y, HD - 1.2, "Mat_ClinicCMU", uv=0.28)
-    mb_ext.box(0.28, WALL_H, 2.40, 1.2, mid_y, HD - 1.2, "Mat_ClinicSiding", uv=0.22)
-    mb_int.box(0.08, WALL_H, 2.40, 1.02, mid_y, HD - 1.2, "Mat_ClinicCMU", uv=0.28)
-    mb_ext.box(0.32, WALL_H, 0.32, -4.22, mid_y, HD - 0.16, "Mat_ClinicSiding", uv=0.22, bevel=0.012)
-    mb_ext.box(0.40, 0.12, 0.40, -4.22, FLOOR_Y + 0.06, HD - 0.16, "Mat_ClinicConcrete", bevel=0.01)
-    # Recessed vestibule soffit downlights
+    # Recessed Corner Entry Vestibule (x: -4.4..+1.2, z: +6.65..+9.0) — flush curtain-wall, NO floating dark block!
+    mb_ext.box(0.28, WALL_H + 0.06, 2.46, -4.4, mid_y, HD - 1.2, "Mat_ClinicSiding", uv=0.42)
+    mb_int.box(0.08, WALL_H + 0.06, 2.46, -4.22, mid_y, HD - 1.2, "Mat_ClinicCMU", uv=0.42)
+    mb_ext.box(0.28, WALL_H + 0.06, 2.46, 1.2, mid_y, HD - 1.2, "Mat_ClinicSiding", uv=0.42)
+    mb_int.box(0.08, WALL_H + 0.06, 2.46, 1.02, mid_y, HD - 1.2, "Mat_ClinicCMU", uv=0.42)
+    mb_ext.box(0.32, WALL_H + 0.06, 0.32, -4.22, mid_y, HD - 0.16, "Mat_ClinicTrimWhite", bevel=0.012)
+    mb_ext.box(0.42, 0.12, 0.42, -4.22, FLOOR_Y + 0.06, HD - 0.16, "Mat_ClinicConcrete", bevel=0.01)
+    # Recessed vestibule soffit ceiling & recessed downlights
+    mb_ext.box(5.68, 0.10, 2.44, -1.6, CEIL_Y - 0.02, HD - 1.2, "Mat_ClinicCeiling", uv=0.35)
     for vx in (-3.0, -1.6, -0.2):
-        mb_ext.box(0.26, 0.06, 0.26, vx, CEIL_Y - 0.03, HD - 1.15, "Mat_ClinicDarkMetal")
-        mb_ext.box(0.18, 0.04, 0.18, vx, CEIL_Y - 0.05, HD - 1.15, "Mat_ClinicWarmGlow")
+        mb_ext.box(0.26, 0.05, 0.26, vx, CEIL_Y - 0.07, HD - 1.15, "Mat_ClinicDarkMetal")
+        mb_ext.box(0.18, 0.04, 0.18, vx, CEIL_Y - 0.09, HD - 1.15, "Mat_ClinicWarmGlow")
 
     vest_z = HD - 2.35  # +6.65
-    for sx, sw in [(-3.45, 1.85), (0.25, 1.85)]:
-        mb_ext.box(sw, 1.05, 0.16, sx, FLOOR_Y + 0.52, vest_z, "Mat_ClinicAlum", bevel=0.01)
-        mb_trans.box(sw - 0.08, 1.25, 0.05, sx, FLOOR_Y + 1.68, vest_z, "Mat_ClinicGlass")
-        mb_trans.box(sw * 0.42, 1.15, 0.04, sx, FLOOR_Y + 1.68, vest_z - 0.12, "Mat_ClinicDrape")
-        mb_ext.box(sw, 0.10, 0.18, sx, FLOOR_Y + 2.32, vest_z, "Mat_ClinicAlum")
-        mb_trans.box(sw - 0.08, 1.55, 0.05, sx, FLOOR_Y + 3.15, vest_z, "Mat_ClinicGlass")
-    # Clean anodized vestibule transom spandrel + horizontal mullion + signboard
-    mb_ext.box(1.90, 1.58, 0.16, -1.6, CEIL_Y - 0.79, vest_z, "Mat_ClinicDarkMetal")
-    mb_ext.box(5.40, 0.10, 0.20, -1.6, FLOOR_Y + 2.32, vest_z, "Mat_ClinicAlum")
-    mb_ext.box(3.32, 0.88, 0.08, -1.6, FLOOR_Y + 2.86, vest_z + 0.08, "Mat_ClinicDarkMetal", bevel=0.012)
+    # Flush glazed aluminum storefront bays meeting door jambs with ZERO gaps
+    for sx, sw in [(-3.43, 1.94), (0.23, 1.94)]:
+        mb_ext.box(sw, 1.06, 0.16, sx, FLOOR_Y + 0.52, vest_z, "Mat_ClinicAlum", bevel=0.01)
+        mb_trans.box(sw - 0.04, 1.28, 0.05, sx, FLOOR_Y + 1.69, vest_z, "Mat_ClinicGlass")
+        mb_trans.box(sw * 0.40, 1.16, 0.04, sx, FLOOR_Y + 1.68, vest_z - 0.12, "Mat_ClinicDrape")
+        mb_trans.box(sw - 0.04, 1.46, 0.05, sx, FLOOR_Y + 3.12, vest_z, "Mat_ClinicGlass")
+    # Continuous anodized transom bar, top header fascia & vertical door jamb mullions
+    mb_ext.box(5.64, 0.12, 0.20, -1.6, FLOOR_Y + 2.34, vest_z, "Mat_ClinicAlum", bevel=0.008)
+    mb_ext.box(5.64, 0.24, 0.20, -1.6, CEIL_Y - 0.12, vest_z, "Mat_ClinicAlum", bevel=0.008)
+    mb_ext.box(0.10, WALL_H, 0.20, -2.48, mid_y, vest_z, "Mat_ClinicAlum")
+    mb_ext.box(0.10, WALL_H, 0.20, -0.72, mid_y, vest_z, "Mat_ClinicAlum")
+    mb_ext.box(1.86, 0.06, 0.24, -1.6, FLOOR_Y - 0.01, vest_z, "Mat_ClinicAlum")
+    mb_trans.box(1.74, 1.44, 0.05, -1.6, FLOOR_Y + 3.12, vest_z, "Mat_ClinicGlass")
+    # Clean framed Clinic signboard flush on transom fascia (zero z-fighting!)
+    mb_ext.box(3.36, 0.88, 0.10, -1.6, FLOOR_Y + 2.94, vest_z + 0.12, "Mat_ClinicDarkMetal", bevel=0.012)
     mb_ext.quad(
-        (-3.20, FLOOR_Y + 2.47, vest_z + 0.125), (-0.00, FLOOR_Y + 2.47, vest_z + 0.125),
-        (-0.00, FLOOR_Y + 3.25, vest_z + 0.125), (-3.20, FLOOR_Y + 3.25, vest_z + 0.125),
+        (-3.22, FLOOR_Y + 2.55, vest_z + 0.178), (0.02, FLOOR_Y + 2.55, vest_z + 0.178),
+        (0.02, FLOOR_Y + 3.33, vest_z + 0.178), (-3.22, FLOOR_Y + 3.33, vest_z + 0.178),
         "Mat_ClinicTransomSign", normal=(0, 0, 1),
     )
 
     # Front-Right Wing (x: +1.2..+14.0): 3 Horizontal Clerestory Windows (watertight edge-to-edge piers)
-    mb_ext.box(12.8, 1.85, 0.28, 7.6, FLOOR_Y + 0.92, HD, "Mat_ClinicSiding", uv=0.22)
-    mb_int.box(12.8, 1.85, 0.08, 7.6, FLOOR_Y + 0.92, HD - 0.18, "Mat_ClinicCMU", uv=0.28)
-    mb_ext.box(12.8, 0.85, 0.28, 7.6, CEIL_Y - 0.42, HD, "Mat_ClinicSiding", uv=0.22)
-    mb_int.box(12.8, 0.85, 0.08, 7.6, CEIL_Y - 0.42, HD - 0.18, "Mat_ClinicCMU", uv=0.28)
-    for px, pw in [(1.55, 0.72), (5.38, 1.18), (9.52, 1.38), (13.55, 0.92)]:
-        mb_ext.box(pw, WALL_H, 0.30, px, mid_y, HD, "Mat_ClinicSiding", uv=0.22)
-        mb_int.box(pw, WALL_H, 0.08, px, mid_y, HD - 0.18, "Mat_ClinicCMU", uv=0.28)
+    mb_ext.box(12.8, 1.92, 0.28, 7.6, FLOOR_Y + 0.94, HD, "Mat_ClinicSiding", uv=0.42)
+    mb_int.box(12.8, 1.92, 0.08, 7.6, FLOOR_Y + 0.94, HD - 0.18, "Mat_ClinicCMU", uv=0.42)
+    mb_ext.box(12.8, 0.92, 0.28, 7.6, CEIL_Y - 0.44, HD, "Mat_ClinicSiding", uv=0.42)
+    mb_int.box(12.8, 0.92, 0.08, 7.6, CEIL_Y - 0.44, HD - 0.18, "Mat_ClinicCMU", uv=0.42)
+    for px, pw in [(1.58, 0.78), (5.38, 1.24), (9.52, 1.44), (13.52, 0.98)]:
+        mb_ext.box(pw, WALL_H + 0.06, 0.30, px, mid_y, HD, "Mat_ClinicSiding", uv=0.42)
+        mb_int.box(pw, WALL_H + 0.06, 0.08, px, mid_y, HD - 0.18, "Mat_ClinicCMU", uv=0.42)
     for wx in (3.35, 7.40, 11.65):
-        add_framed_window(wx, FLOOR_Y + 2.48, HD, 2.90, 1.25, axis='z', mullions=2, with_drape=False)
+        add_framed_window(wx, FLOOR_Y + 2.48, HD, 2.94, 1.25, axis='z', mullions=2, with_drape=False)
 
     # 4 Wide Concrete Front Steps + Cheek Wall + ADA Steel Wheelchair Ramp w/ Tubular Railing
     for s in range(4):
@@ -424,13 +432,13 @@ def build_from_clinic(
         mb_ext.cyl(0.024, 0.024, 0.98, 8, px, py + 0.49, HD + 1.66, "Mat_ClinicRustIron")
         mb_ext.cyl(0.055, 0.055, 0.06, 8, px, py + 0.02, HD + 1.66, "Mat_ClinicDarkMetal")
 
-    # West Wall (-X = -14.0): Band of 5 Tall School Windows + "ELEMENTARY HIGH SCHOOL" Signboard
-    mb_ext.box(0.28, 1.05, D, -HW, FLOOR_Y + 0.52, 0.0, "Mat_ClinicSiding", uv=0.22)
-    mb_ext.box(0.28, 0.82, D, -HW, CEIL_Y - 0.41, 0.0, "Mat_ClinicSiding", uv=0.22)
+    # West Wall (-X = -14.0): Band of 5 Tall School Windows + Signboard (zero pier/belt slits!)
+    mb_ext.box(0.28, 1.12, D, -HW, FLOOR_Y + 0.54, 0.0, "Mat_ClinicSiding", uv=0.42)
+    mb_ext.box(0.28, 0.88, D, -HW, CEIL_Y - 0.42, 0.0, "Mat_ClinicSiding", uv=0.42)
     for wz in (-8.5, -5.1, -1.7, 1.7, 5.1, 8.5):
-        mb_ext.box(0.32, WALL_H, 0.55, -HW, mid_y, wz, "Mat_ClinicSiding", uv=0.22)
+        mb_ext.box(0.32, WALL_H + 0.06, 0.72, -HW, mid_y, wz, "Mat_ClinicSiding", uv=0.42)
     for wz in (-6.8, -3.4, 0.0, 3.4, 6.8):
-        add_framed_window(-HW, FLOOR_Y + 2.12, wz, 2.75, 2.12, axis='x', mullions=2, with_drape=False)
+        add_framed_window(-HW, FLOOR_Y + 2.12, wz, 2.78, 2.12, axis='x', mullions=2, with_drape=False)
 
     mb_ext.box(0.06, 0.84, 5.72, -HW - 0.16, CEIL_Y - 0.40, 0.0, "Mat_ClinicWood", bevel=0.01)
     mb_ext.quad(
@@ -440,23 +448,23 @@ def build_from_clinic(
     )
 
     # East Wall (+X = +14.0): Windows for Kristi's Bedroom (-5.5) & Medical Exam Room (+0.8)
-    mb_ext.box(0.28, 1.15, D, HW, FLOOR_Y + 0.58, 0.0, "Mat_ClinicSiding", uv=0.22)
-    mb_ext.box(0.28, 0.75, D, HW, CEIL_Y - 0.38, 0.0, "Mat_ClinicSiding", uv=0.22)
-    for wz in (-8.5, -2.4, 4.0, 8.5):
-        mb_ext.box(0.30, WALL_H, 1.20, HW, mid_y, wz, "Mat_ClinicSiding", uv=0.22)
+    mb_ext.box(0.28, 1.22, D, HW, FLOOR_Y + 0.59, 0.0, "Mat_ClinicSiding", uv=0.42)
+    mb_ext.box(0.28, 0.84, D, HW, CEIL_Y - 0.40, 0.0, "Mat_ClinicSiding", uv=0.42)
+    for wz in (-8.2, -2.4, 3.6, 8.5):
+        mb_ext.box(0.30, WALL_H + 0.06, 2.60 if wz == -8.2 else 3.20, HW, mid_y, wz, "Mat_ClinicSiding", uv=0.42)
     for wz in (-5.5, 0.8):
-        add_framed_window(HW, FLOOR_Y + 2.15, wz, 2.40, 2.00, axis='x', mullions=2, with_drape=True, drape_in=-0.18)
-    mb_ext.box(0.28, WALL_H, 5.20, HW, mid_y, 6.4, "Mat_ClinicSiding", uv=0.22)
+        add_framed_window(HW, FLOOR_Y + 2.15, wz, 2.48, 2.00, axis='x', mullions=2, with_drape=True, drape_in=-0.18)
+    mb_ext.box(0.28, WALL_H + 0.06, 5.60, HW, mid_y, 6.2, "Mat_ClinicSiding", uv=0.42)
 
     # North Rear Wall (-Z = -9.0) + Interior Cinderblock Lining & Baseboards
-    mb_ext.box(W, WALL_H, 0.28, 0.0, mid_y, -HD, "Mat_ClinicSiding", uv=0.22)
-    mb_int.box(W - 0.4, WALL_H, 0.08, 0.0, mid_y, -HD + 0.18, "Mat_ClinicCMU", uv=0.28)
-    mb_int.box(0.08, WALL_H, D - 0.4, -HW + 0.18, mid_y, 0.0, "Mat_ClinicCMU", uv=0.28)
-    mb_int.box(0.08, WALL_H, D - 0.4, HW - 0.18, mid_y, 0.0, "Mat_ClinicCMU", uv=0.28)
+    mb_ext.box(W, WALL_H + 0.06, 0.28, 0.0, mid_y, -HD, "Mat_ClinicSiding", uv=0.42)
+    mb_int.box(W - 0.4, WALL_H, 0.08, 0.0, mid_y, -HD + 0.18, "Mat_ClinicCMU", uv=0.42)
+    mb_int.box(0.08, WALL_H, D - 0.4, -HW + 0.18, mid_y, 0.0, "Mat_ClinicCMU", uv=0.42)
+    mb_int.box(0.08, WALL_H, D - 0.4, HW - 0.18, mid_y, 0.0, "Mat_ClinicCMU", uv=0.42)
     mb_int.box(W - 0.4, 0.14, 0.06, 0.0, FLOOR_Y + 0.07, -HD + 0.22, "Mat_ClinicBaseboard")
 
     # =========================================================================
-    # 4. EXTERIOR HERO PROPS: MONKEY BARS & T.R.O.Y. AMBULANCE #45
+    # 4. EXTERIOR HERO PROPS: MONKEY BARS (Drivable Ambulance #45 spawned in vehicles.js)
     # =========================================================================
     # Rusted-Iron Playground Monkey Bars (-16.8, 0, +3.0) in mulched dirt pad
     mb_x, mb_z = -16.8, 3.0
@@ -469,60 +477,6 @@ def build_from_clinic(
         mb_ext.cyl(0.032, 0.032, 3.58, 10, sx, 2.46, mb_z, "Mat_ClinicRustIron", axis='z')
     for r in range(8):
         mb_ext.cyl(0.022, 0.022, 0.92, 8, mb_x, 2.46, mb_z - 1.45 + r * 0.42, "Mat_ClinicRustIron", axis='x')
-
-    # Sculpted T.R.O.Y. Ambulance #45 parked at (14.5, 0, 11.8), rotY = -0.38
-    with mb_ext.frame((14.5, 0.0, 11.8), -0.38):
-        # Main patient box module
-        mb_ext.box(2.26, 2.02, 3.75, 0.0, 1.56, -0.58, "Mat_ClinicAmbBody", bevel=0.04)
-        mb_ext.box(2.06, 0.22, 3.55, 0.0, 2.66, -0.58, "Mat_ClinicAmbBody", bevel=0.03)
-        # Non-mirrored crisp "T.R.O.Y. AMBULANCE 45" livery side panels (+X and -X)
-        mb_ext.quad(
-            (1.135, 0.62, 1.24), (1.135, 0.62, -2.40),
-            (1.135, 2.50, -2.40), (1.135, 2.50, 1.24),
-            "Mat_ClinicAmbLivery", normal=(1, 0, 0),
-        )
-        mb_ext.quad(
-            (-1.135, 0.62, -2.40), (-1.135, 0.62, 1.24),
-            (-1.135, 2.50, 1.24), (-1.135, 2.50, -2.40),
-            "Mat_ClinicAmbLivery", normal=(-1, 0, 0),
-        )
-        # Cab lower doors, recessed cab greenhouse, pillars, roof, sloped hood, grille & bumpers
-        mb_ext.box(2.08, 0.78, 1.35, 0.0, 0.92, 1.92, "Mat_ClinicAmbBody", bevel=0.03)
-        mb_ext.box(1.88, 0.56, 1.16, 0.0, 1.58, 1.88, "Mat_ClinicDarkMetal")
-        mb_ext.box(2.04, 0.14, 1.34, 0.0, 1.93, 1.90, "Mat_ClinicAmbBody", bevel=0.03)
-        for px in (-0.96, 0.96):
-            mb_ext.box(0.11, 0.62, 0.14, px, 1.59, 2.48, "Mat_ClinicAmbBody", rot=(-0.18, 0, 0), bevel=0.01)
-            mb_ext.box(0.11, 0.62, 0.16, px, 1.59, 1.32, "Mat_ClinicAmbBody", bevel=0.01)
-            mb_ext.box(0.06, 0.03, 0.16, px * 1.07, 1.12, 1.66, "Mat_ClinicSteel")
-        mb_ext.box(2.02, 0.88, 0.96, 0.0, 0.96, 2.95, "Mat_ClinicAmbBody", bevel=0.04)
-        mb_ext.box(1.94, 0.10, 0.82, 0.0, 1.38, 2.92, "Mat_ClinicAmbBody", rot=(0.12, 0, 0), bevel=0.02)
-        mb_ext.box(1.56, 0.42, 0.08, 0.0, 0.98, 3.43, "Mat_ClinicSteel", bevel=0.01)
-        for gbar in (-0.12, 0.0, 0.12):
-            mb_ext.box(1.48, 0.025, 0.10, 0.0, 0.98 + gbar, 3.44, "Mat_ClinicDarkMetal")
-        for hx in (-0.84, 0.84):
-            mb_ext.cyl(0.11, 0.11, 0.06, 14, hx, 0.98, 3.43, "Mat_ClinicWarmGlow", axis='z')
-            mb_ext.box(0.06, 0.24, 0.12, hx * 1.34, 1.56, 2.15, "Mat_ClinicDarkMetal", bevel=0.008)
-        mb_ext.box(0.32, 0.16, 0.04, 0.0, 0.56, 3.57, "Mat_ClinicTrimWhite", bevel=0.004)
-        mb_ext.box(2.14, 0.20, 0.22, 0.0, 0.52, 3.46, "Mat_ClinicSteel", bevel=0.015)
-        mb_ext.box(2.28, 0.20, 0.24, 0.0, 0.52, -2.52, "Mat_ClinicSteel", bevel=0.015)
-        # Rear patient doors seam, step & emergency lightbar
-        mb_ext.box(0.03, 1.75, 0.04, 0.0, 1.55, -2.46, "Mat_ClinicDarkMetal")
-        mb_ext.box(0.18, 0.04, 0.06, 0.14, 1.48, -2.47, "Mat_ClinicSteel")
-        mb_ext.box(1.58, 0.18, 0.26, 0.0, 2.74, 1.32, "Mat_ClinicAmberLight", bevel=0.02)
-        mb_ext.box(0.65, 0.20, 0.28, 0.0, 2.75, 1.32, "Mat_ClinicRedLight", bevel=0.02)
-        for lx in (-0.88, 0.88):
-            mb_ext.box(0.32, 0.18, 0.14, lx, 2.48, -2.44, "Mat_ClinicRedLight", bevel=0.01)
-            mb_ext.box(0.28, 0.18, 0.14, lx, 2.48, 1.34, "Mat_ClinicAmberLight", bevel=0.01)
-        # 4 Sculpted Wheels (tires + steel rims + hubcaps)
-        for tx, tz in [(-1.08, 2.05), (1.08, 2.05), (-1.08, -1.52), (1.08, -1.52)]:
-            mb_ext.cyl(0.44, 0.44, 0.30, 18, tx, 0.44, tz, "Mat_ClinicTire", axis='x')
-            mb_ext.cyl(0.25, 0.25, 0.315, 16, tx, 0.44, tz, "Mat_ClinicSteel", axis='x')
-            mb_ext.cyl(0.11, 0.11, 0.33, 12, tx, 0.44, tz, "Mat_ClinicDarkMetal", axis='x')
-
-    with mb_trans.frame((14.5, 0.0, 11.8), -0.38):
-        mb_trans.box(1.82, 0.56, 0.04, 0.0, 1.59, 2.49, "Mat_ClinicGlass", rot=(-0.18, 0, 0))
-        for sx in (-1.01, 1.01):
-            mb_trans.box(0.04, 0.52, 0.96, sx, 1.59, 1.90, "Mat_ClinicGlass")
 
     # =========================================================================
     # 5. INTERIOR PARTITIONS & ENCLOSED ROOMS (MATCHING clinic.js WALLS)

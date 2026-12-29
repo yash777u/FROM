@@ -169,6 +169,7 @@ export function buildMonsterCave(lm, baseY) {
   // 1. WALKABLE FLOOR ZONES (Sloped Cave Tunnel + Main Cavern + West & East Alcoves)
   // =========================================================================
   floorZones.push({
+    isCave: true,
     suppressesTerrain(wx, wz) {
       const lx = wx - lm.x;
       const lz = wz - lm.z;
@@ -193,33 +194,33 @@ export function buildMonsterCave(lm, baseY) {
   // =========================================================================
   // 2. EXTERIOR CRAGGY MOSSY CLIFF FACE & CAVE MOUTH (Facing North toward town!)
   // =========================================================================
-  // Tall rocky hillside mound burying the underground cavern cleanly from above!
+  // Flattened hilltop mound sitting strictly ABOVE the cavern ceiling (no rock triangles poking through roof!)
   const cliffCap = new THREE.Mesh(new THREE.DodecahedronGeometry(16.5, 1), cliffMossMat);
-  cliffCap.scale.set(1.25, 0.56, 1.05);
-  cliffCap.position.set(0, 3.8, 2.5);
+  cliffCap.scale.set(1.28, 0.24, 1.08);
+  cliffCap.position.set(0, 5.1, 2.5);
   cliffCap.receiveShadow = true;
   cliffCap.castShadow = true;
   root.add(cliffCap);
 
-  // Craggy boulders flanking the cave mouth (x = ±4.2, z = -14.2) + rocky arch lintel
+  // Craggy boulders flanking the cave mouth (x = ±5.0, z = -14.2) + wide rocky arch lintel
   for (const side of [-1, 1]) {
-    const pillar = new THREE.Mesh(new THREE.DodecahedronGeometry(3.4, 1), rockMat);
-    pillar.scale.set(1.0, 1.35, 1.15);
-    pillar.position.set(side * 4.4, 1.8, TUNNEL_Z_OUT);
+    const pillar = new THREE.Mesh(new THREE.DodecahedronGeometry(3.2, 1), rockMat);
+    pillar.scale.set(0.95, 1.35, 1.1);
+    pillar.position.set(side * 5.0, 1.8, TUNNEL_Z_OUT);
     pillar.castShadow = true;
     root.add(pillar);
-    addLocalCollider(side * 4.6, TUNNEL_Z_OUT, 2.1, 2.2, { minY: -2.0, maxY: 6.0 });
+    addLocalCollider(side * 5.0, TUNNEL_Z_OUT, 2.0, 2.1, { minY: -2.0, maxY: 6.0 });
   }
-  const archTop = new THREE.Mesh(new THREE.DodecahedronGeometry(3.2, 1), rockMat);
-  archTop.scale.set(1.8, 0.72, 1.1);
-  archTop.position.set(0, 4.6, TUNNEL_Z_OUT);
+  const archTop = new THREE.Mesh(new THREE.DodecahedronGeometry(3.1, 1), rockMat);
+  archTop.scale.set(1.85, 0.65, 1.05);
+  archTop.position.set(0, 5.25, TUNNEL_Z_OUT);
   archTop.castShadow = true;
   root.add(archTop);
 
-  // Hanging gnarled dead tree roots draping over the cave mouth
+  // Hanging gnarled dead tree roots draping high above the cave mouth entrance
   for (const rx of [-1.8, -0.6, 0.9, 1.9]) {
-    const rt = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.11, 2.2, 6), rootWoodMat);
-    rt.position.set(rx, 3.1, TUNNEL_Z_OUT - 0.6);
+    const rt = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.11, 1.8, 6), rootWoodMat);
+    rt.position.set(rx, 3.6, TUNNEL_Z_OUT - 0.6);
     rt.rotation.z = (rx > 0 ? -1 : 1) * 0.22;
     root.add(rt);
   }
@@ -344,10 +345,26 @@ export function buildMonsterCave(lm, baseY) {
     });
   }
 
-  // Eerie dim subterranean lighting (blue-grey cold tunnel glow + warm ritual amber)
-  const tunnelLight = new THREE.PointLight(0x88a4b0, 10, 16, 1.5);
+  // Eerie dim subterranean lighting (blue-grey cold tunnel glow + warm ritual hearth over the 7 stone slabs!)
+  const tunnelLight = new THREE.PointLight(0x88a4b0, 12, 18, 1.45);
   tunnelLight.position.set(0, CAVE_Y * 0.5 + 2.4, (TUNNEL_Z_OUT + TUNNEL_Z_IN) * 0.5);
   root.add(tunnelLight);
+
+  const alcoveGlowL = new THREE.PointLight(0x6b8294, 6, 16, 1.5);
+  alcoveGlowL.position.set(-11.5, CAVE_Y + 2.4, 5.5);
+  root.add(alcoveGlowL);
+  const alcoveGlowR = new THREE.PointLight(0x6b8294, 6, 16, 1.5);
+  alcoveGlowR.position.set(11.5, CAVE_Y + 2.4, 5.5);
+  root.add(alcoveGlowR);
+
+  // Subtle dark passage arch to the East of the mural linking to the Underground Tunnel Network
+  const passageMat = new THREE.MeshStandardMaterial({ color: 0x050607, roughness: 1.0 });
+  const passageArch = new THREE.Mesh(
+    new THREE.BoxGeometry(2.6, 2.8, 0.3),
+    passageMat
+  );
+  passageArch.position.set(10.2, CAVE_Y + 1.4, 14.2);
+  root.add(passageArch);
   const altarLight = new THREE.PointLight(0xc89a6a, 14, 22, 1.45);
   altarLight.position.set(0, CAVE_Y + 3.6, 5.2);
   root.add(altarLight);

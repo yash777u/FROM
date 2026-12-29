@@ -400,7 +400,6 @@ export function buildMotelPoolScene(lm, baseY, textures, signGlowMats) {
   return {
     root: (() => {
       batchStaticGroup(root);
-      root.userData.dynamic = true;
       return root;
     })(),
     colliders,

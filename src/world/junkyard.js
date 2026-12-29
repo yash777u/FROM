@@ -48,8 +48,8 @@ export function buildCarGraveyard(lm, baseY, textures) {
     const w = WRECKS[i];
     const car =
       w.type === 'truck'
-        ? buildVintagePickupTruck({ name: `JunkWreck_${i}`, color: w.color, roughness: 0.88, metalness: 0.18 })
-        : buildSedan({ name: `JunkWreck_${i}`, color: w.color, roughness: 0.88, metalness: 0.18 });
+        ? buildVintagePickupTruck({ name: `JunkWreck_${i}`, color: w.color, roughness: 0.88, metalness: 0.18, staticOnly: true })
+        : buildSedan({ name: `JunkWreck_${i}`, color: w.color, roughness: 0.88, metalness: 0.18, staticOnly: true });
 
     const wy = getTerrainHeight(lm.x + w.x, lm.z + w.z) - baseY + (w.yOff || 0);
     car.position.set(w.x, wy, w.z);
@@ -78,8 +78,8 @@ export function buildCarGraveyard(lm, baseY, textures) {
   for (const cfg of WORKING) {
     const car =
       cfg.type === 'truck'
-        ? buildVintagePickupTruck({ name: cfg.id, color: cfg.color })
-        : buildSedan({ name: cfg.id, color: cfg.color });
+        ? buildVintagePickupTruck({ name: cfg.id, color: cfg.color, staticExceptDoors: !cfg.drivable })
+        : buildSedan({ name: cfg.id, color: cfg.color, staticExceptDoors: !cfg.drivable });
 
     const halfTrack = cfg.type === 'truck' ? 0.94 : 0.88;
     const frontZ = cfg.type === 'truck' ? 1.58 : 1.38;
@@ -89,7 +89,7 @@ export function buildCarGraveyard(lm, baseY, textures) {
     const wz = lm.z + cfg.z;
     const alignedY = alignVehicleToTerrain(car, wx, wz, cfg.rotY, halfTrack, frontZ, rearZ);
     car.position.set(cfg.x, alignedY - baseY, cfg.z);
-    car.userData.dynamic = true;
+    if (cfg.drivable) car.userData.dynamic = true;
     root.add(car);
 
     const carCol = {
@@ -190,7 +190,6 @@ export function buildCarGraveyard(lm, baseY, textures) {
   colliders.push({ x: lm.x + signX, z: lm.z + signZ, hx: 1.2, hz: 0.25, maxY: baseY + signY + 2.2 });
 
   batchStaticGroup(root);
-  root.userData.dynamic = true;
 
   return {
     root,

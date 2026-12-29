@@ -4,8 +4,8 @@ import { getTerrainHeight } from '../world/terrain.js';
 import { applyFromWorldLoop, triggerFromLoopEffect } from '../world/fromLoop.js';
 
 const EYE_HEIGHT = 1.72;
-const WALK_SPEED = 6.2;
-const SPRINT_SPEED = 12.0;
+const WALK_SPEED = 7.4;
+const SPRINT_SPEED = 14.2;
 const DRONE_SPEED = 24.0;
 const DRONE_FAST = 52.0;
 const GRAVITY = 21.0;
@@ -1373,15 +1373,15 @@ export class PlayerController {
       dx = (dx / dist) * maxR;
       dy = (dy / dist) * maxR;
     }
-    // Smooth radial deadzone + gentle response curve for precision indoors & full sprint at edge
+    // Smooth radial deadzone + eager mobile response curve for fast, natural phone locomotion
     const norm = Math.min(1, dist / maxR);
-    const deadzone = 0.09;
+    const deadzone = 0.07;
     if (norm <= deadzone) {
       this.joy.x = 0;
       this.joy.y = 0;
     } else {
       const scaled = (norm - deadzone) / (1 - deadzone);
-      const curved = Math.pow(scaled, 1.25);
+      const curved = Math.pow(scaled, 0.78);
       const dirX = dx / (dist || 1);
       const dirY = dy / (dist || 1);
       this.joy.x = dirX * curved;
@@ -1439,7 +1439,7 @@ export class PlayerController {
     }
   }
 
-  _pointHitsCollider(x, z, footY, pad = 0.18, ignoreCollider = null) {
+  _pointHitsCollider(x, z, footY, pad = 0.18, ignoreCollider = null, includeCarOnly = false) {
     const cs = this._cellSize;
     const gx = Math.floor(x / cs);
     const gz = Math.floor(z / cs);
@@ -1449,6 +1449,7 @@ export class PlayerController {
       for (let i = 0; i < list.length; i++) {
         const c = list[i];
         if (c === ignoreCollider) continue;
+        if (c.carOnly && !includeCarOnly) continue;
         if (c.active && !c.active()) continue;
         if (c.minY !== undefined && footY < c.minY) continue;
         const effMaxY = c.surfTopY !== undefined ? c.surfTopY - 0.14 : c.maxY;
@@ -1554,6 +1555,21 @@ export class PlayerController {
     return false;
   }
 
+  _isInCave(x, z, footY = null) {
+    const fy = footY ?? this.logicalFootY;
+    for (let i = 0; i < this.floorZones.length; i++) {
+      const zone = this.floorZones[i];
+      if (!zone || !zone.isCave || typeof zone.containsAndHeight !== 'function') continue;
+      const res = zone.containsAndHeight(x, z);
+      if (res === null) continue;
+      const h = Array.isArray(res) ? res[0] : res;
+      if (typeof h === 'number' && Math.abs(h - fy) < 3.4) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   _resolveCollisions(nx, nz, footYOverride = null) {
     const pad = 0.34;
     const footY = footYOverride ?? this.pos.y - EYE_HEIGHT;
@@ -1566,6 +1582,7 @@ export class PlayerController {
       if (!list) return;
       for (let i = 0; i < list.length; i++) {
         const c = list[i];
+        if (c.carOnly) continue;
         if (c.active && !c.active()) continue;
         if (c.minY !== undefined && footY < c.minY) continue;
         const effMaxY = c.surfTopY !== undefined ? c.surfTopY - 0.14 : c.maxY;
@@ -1737,8 +1754,12 @@ export class PlayerController {
       moveRight /= len;
     }
 
+    const joyMag = this.joy.active ? Math.hypot(this.joy.x, this.joy.y) : 0;
     const wantSprint =
-      this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint;
+      this.keys.has('ShiftLeft') ||
+      this.keys.has('ShiftRight') ||
+      this.touchSprint ||
+      (this.joy.active && joyMag > 0.93);
     const isWalkingMove = this.mode === 'walk' && !this.seatedVehicle && len > 0.05;
     if (wantSprint && isWalkingMove && !this.exhausted && this.stamina > 0) {
       this.stamina = Math.max(0, this.stamina - 22 * dt);
@@ -1855,65 +1876,70 @@ export class PlayerController {
     this._updateVehicleHUD(null);
 
     if (this.mode === 'walk') {
+      const walkSubSteps = dt > 0.055 ? Math.min(3, Math.ceil(dt / 0.045)) : 1;
+      const subDt = dt / walkSubSteps;
       const speed = sprinting ? SPRINT_SPEED : WALK_SPEED;
-      const dx = (fwdX * moveFwd + rightX * moveRight) * speed * dt;
-      const dz = (fwdZ * moveFwd + rightZ * moveRight) * speed * dt;
 
       const prevX = this.pos.x;
       const prevZ = this.pos.z;
       const prevFootY = this.logicalFootY;
 
-      // Integrate jump & gravity physics first so airborne feet clear low obstacles & pool rims!
-      if (!this.grounded) {
-        this.velY -= GRAVITY * dt;
-        this.logicalFootY += this.velY * dt;
-      } else {
-        this.coyoteTime = 0.14;
-      }
-      if (this.coyoteTime > 0 && !this.grounded) {
-        this.coyoteTime = Math.max(0, this.coyoteTime - dt);
-      }
+      for (let wStep = 0; wStep < walkSubSteps; wStep++) {
+        const dx = (fwdX * moveFwd + rightX * moveRight) * speed * subDt;
+        const dz = (fwdZ * moveFwd + rightZ * moveRight) * speed * subDt;
 
-      // Sub-step horizontal movement so sprinting up steep stairs or jumping over fences never tunnels
-      const moveDist = Math.hypot(dx, dz);
-      const steps = Math.max(1, Math.ceil(moveDist / 0.24));
-      const stepDx = dx / steps;
-      const stepDz = dz / steps;
+        // Integrate jump & gravity physics first so airborne feet clear low obstacles & pool rims!
+        if (!this.grounded) {
+          this.velY -= GRAVITY * subDt;
+          this.logicalFootY += this.velY * subDt;
+        } else {
+          this.coyoteTime = 0.14;
+        }
+        if (this.coyoteTime > 0 && !this.grounded) {
+          this.coyoteTime = Math.max(0, this.coyoteTime - subDt);
+        }
 
-      for (let s = 0; s < steps; s++) {
-        const resolved = this._resolveCollisions(
-          this.pos.x + stepDx,
-          this.pos.z + stepDz,
-          this.logicalFootY
-        );
-        this.pos.x = resolved.x;
-        this.pos.z = resolved.z;
+        // Sub-step horizontal movement so sprinting up steep stairs or jumping over fences never tunnels
+        const moveDist = Math.hypot(dx, dz);
+        const steps = Math.max(1, Math.ceil(moveDist / 0.24));
+        const stepDx = dx / steps;
+        const stepDz = dz / steps;
 
-        const stepHint = this.grounded ? this.logicalFootY : this.logicalFootY + 0.55;
-        const groundY = this.getWalkableHeight(this.pos.x, this.pos.z, stepHint);
+        for (let s = 0; s < steps; s++) {
+          const resolved = this._resolveCollisions(
+            this.pos.x + stepDx,
+            this.pos.z + stepDz,
+            this.logicalFootY
+          );
+          this.pos.x = resolved.x;
+          this.pos.z = resolved.z;
 
-        if (this.grounded) {
-          if (groundY < this.logicalFootY - 0.65) {
-            // Stepped off a ledge (e.g. dropping into the sunken Motel Pool) -> fall smoothly!
-            this.grounded = false;
-            this.velY = 0;
-          } else {
+          const stepHint = this.grounded ? this.logicalFootY : this.logicalFootY + 0.55;
+          const groundY = this.getWalkableHeight(this.pos.x, this.pos.z, stepHint);
+
+          if (this.grounded) {
+            if (groundY < this.logicalFootY - 0.65) {
+              // Stepped off a ledge (e.g. dropping into the sunken Motel Pool) -> fall smoothly!
+              this.grounded = false;
+              this.velY = 0;
+            } else {
+              this.logicalFootY = groundY;
+            }
+          } else if (this.velY <= 0 && this.logicalFootY <= groundY + 0.08) {
+            const impactSpeed = Math.abs(this.velY);
             this.logicalFootY = groundY;
+            this.velY = 0;
+            this.grounded = true;
+            if (impactSpeed > 11.5) {
+              const fallDmg = Math.min(100, (impactSpeed - 11.0) * 14);
+              this.damagePlayer(fallDmg, 'High Fall');
+            }
+          } else if (this.velY > 0 && groundY > this.logicalFootY + 0.12 && groundY <= this.logicalFootY + 0.72) {
+            // Smooth ledge mantle / climb boost when jumping up onto a pool rim or higher ledge!
+            this.logicalFootY = groundY;
+            this.velY = 0;
+            this.grounded = true;
           }
-        } else if (this.velY <= 0 && this.logicalFootY <= groundY + 0.08) {
-          const impactSpeed = Math.abs(this.velY);
-          this.logicalFootY = groundY;
-          this.velY = 0;
-          this.grounded = true;
-          if (impactSpeed > 11.5) {
-            const fallDmg = Math.min(100, (impactSpeed - 11.0) * 14);
-            this.damagePlayer(fallDmg, 'High Fall');
-          }
-        } else if (this.velY > 0 && groundY > this.logicalFootY + 0.12 && groundY <= this.logicalFootY + 0.72) {
-          // Smooth ledge mantle / climb boost when jumping up onto a pool rim or higher ledge!
-          this.logicalFootY = groundY;
-          this.velY = 0;
-          this.grounded = true;
         }
       }
 
@@ -2120,10 +2146,20 @@ export class PlayerController {
       const isSeated = !!this.seatedVehicle?.currentSeat;
       const isCarSeat = isSeated && !!this.seatedVehicle?.vehicleGroup;
       const isIndoors = !isCarSeat && this._isIndoors(this.pos.x, this.pos.z);
+      const isInCave = !isCarSeat && !isIndoors && this._isInCave(this.pos.x, this.pos.z, this.logicalFootY);
+      const tightEnclosure = isIndoors || isInCave;
       const carDriveSt = isCarSeat ? this.seatedVehicle?.vehicleDriver?.state : null;
       const carSpd = carDriveSt ? Math.abs(carDriveSt.speed) : 0;
-      const targetDist = isCarSeat ? (6.2 + Math.min(1.6, carSpd * 0.048)) : isSeated ? 1.65 : isIndoors ? 2.05 : 3.2;
-      const baseRightOffset = isSeated ? 0.0 : isIndoors ? 0.16 : 0.26;
+      const targetDist = isCarSeat
+        ? (6.2 + Math.min(1.6, carSpd * 0.048))
+        : isSeated
+          ? 1.65
+          : isInCave
+            ? 1.72
+            : isIndoors
+              ? 2.05
+              : 3.2;
+      const baseRightOffset = isSeated ? 0.0 : isInCave ? 0.14 : isIndoors ? 0.16 : 0.26;
       const pivotY = isCarSeat ? this.pos.y + 1.18 : isSeated ? this.pos.y + 0.15 : this.logicalFootY + 1.56;
 
       const sinY = Math.sin(this.yaw);
@@ -2144,6 +2180,7 @@ export class PlayerController {
       const carIgnoreCol = isCarSeat
         ? (this.seatedVehicle?.collider || this.seatedVehicle?.vehicleDriver?.state?.collider || null)
         : null;
+      const ceilClampY = isInCave ? this.logicalFootY + 2.55 : this.logicalFootY + 2.34;
 
       for (let i = 1; i <= samples; i++) {
         const frac = i / samples;
@@ -2152,11 +2189,12 @@ export class PlayerController {
         const testZ = this.pos.z + rightZ * baseRightOffset * frac + backZ * dist;
         const testY = pivotY + backY * dist;
 
-        // Pull in immediately before hitting any wall, furniture, or ceiling!
+        // Pull in immediately before hitting any wall, rock overhang, furniture, or ceiling!
         const hitWall =
           (!isCarSeat || carIgnoreCol || dist > 2.4) &&
-          this._pointHitsCollider(testX, testZ, camFootCheckY, 0.2, carIgnoreCol);
-        const hitCeiling = isIndoors && testY > this.logicalFootY + 2.34;
+          (this._pointHitsCollider(testX, testZ, camFootCheckY, 0.2, carIgnoreCol) ||
+           (tightEnclosure && this._pointHitsCollider(testX, testZ, testY, 0.22, carIgnoreCol)));
+        const hitCeiling = tightEnclosure && testY > ceilClampY;
         const hitFloor = testY < this.logicalFootY + 0.32;
         if (hitWall || hitCeiling || hitFloor) {
           desiredDist = Math.max(0.05, targetDist * ((i - 1) / samples) - 0.08);
@@ -2184,12 +2222,12 @@ export class PlayerController {
       const cz = this.pos.z + rightZ * baseRightOffset * offsetScale + backZ * camDist;
       let cy = pivotY + backY * camDist;
 
-      const minCamY = isIndoors
-        ? this.logicalFootY + 0.38
+      const minCamY = tightEnclosure
+        ? this.logicalFootY + 0.40
         : this.getWalkableHeight(cx, cz, this.logicalFootY + 0.85, true) + 0.35;
       if (cy < minCamY) cy = minCamY;
-      if (isIndoors && cy > this.logicalFootY + 2.32) {
-        cy = this.logicalFootY + 2.32;
+      if (tightEnclosure && cy > (isInCave ? this.logicalFootY + 2.52 : this.logicalFootY + 2.32)) {
+        cy = isInCave ? this.logicalFootY + 2.52 : this.logicalFootY + 2.32;
       }
 
       const chaseVib = isCarSeat && carSpd > 2.0

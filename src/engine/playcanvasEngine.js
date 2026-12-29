@@ -130,32 +130,49 @@ function classifyObjectMobility(obj) {
       nm.startsWith('Drawer_') ||
       nm.startsWith('Prop_boyd_revolver') ||
       nm.startsWith('CeilingFan_') ||
-      nm === 'FromTownVehicles' ||
       nm === 'PlayerCorpses' ||
-      nm === 'ArrivalIntroCutscene' ||
       nm.includes('Player') ||
       nm.includes('Monster') ||
       nm.includes('NPC') ||
       nm.includes('Weapon') ||
       nm.includes('Talisman') ||
       nm.includes('TheBox') ||
-      nm.startsWith('CharKit_') ||
-      nm.startsWith('VehKit_')
+      nm.startsWith('CharKit_')
     ) {
       return { isMoving: true, cullGroup: null };
     }
-    // Distance-culled interior prop containers (static geometry whose group visibility toggles!)
-    if (
-      nm.includes('Interior_Props') ||
-      (cur.userData?.dynamic && !nm.startsWith('Landmark_') && cur !== obj && cur.children?.length > 0)
-    ) {
-      // Check if this is a hinged door pivot or animated curtain panel (<= 6 child meshes) vs big prop container
-      if (cur.children.length <= 6 && !nm.includes('Props') && nm !== 'StreetLampVolumetricFX') {
-        return { isMoving: true, cullGroup: null };
-      }
-      if (!cullGroup && nm !== 'StreetLampVolumetricFX') {
+    // Distance-culled interior prop containers or whole-scene cutscene group (static geometry whose group visibility toggles!)
+    if (nm.includes('Interior_Props') || nm.includes('InteriorDynamic') || nm === 'ArrivalIntroCutscene') {
+      if (!nm.includes('InteriorDynamic')) {
         cullGroup = cur;
       }
+    }
+    if (
+      cur.userData?.dynamic &&
+      !nm.startsWith('Landmark_') &&
+      !nm.includes('Exterior_Shell') &&
+      !nm.includes('Interior_Architecture') &&
+      !nm.includes('_Static') &&
+      !nm.includes('_Transparent') &&
+      !nm.includes('Interior_Props') &&
+      !nm.startsWith('BatchedStaticMesh') &&
+      nm !== 'Scene' &&
+      nm !== 'AuxScene' &&
+      nm !== 'StreetLampVolumetricFX' &&
+      (cur === obj ||
+        nm === 'ChassisSprung' ||
+        nm.startsWith('VehKit_') ||
+        (cur.children?.length > 0 &&
+          cur.children.length <= 10 &&
+          !nm.includes('Props') &&
+          !nm.includes('InteriorDynamic') &&
+          cur.children.every((ch) => ch.isMesh && !ch.name?.includes('Exterior_Shell') && !ch.name?.includes('Interior_Architecture'))))
+    ) {
+      // Genuine moving leaf or drivable vehicle assembly
+      return { isMoving: true, cullGroup: null };
+    }
+    if (cur.userData?.dynamic && (nm.includes('Props') || nm.includes('InteriorDynamic')) && nm !== 'StreetLampVolumetricFX') {
+      cullGroup = cur;
     }
     cur = cur.parent;
   }
@@ -259,22 +276,189 @@ class FilmGrainEffect extends pc.CameraFrameEffect {
   }
 }
 
-function buildEquirectSkyCanvas(topCol, horizonCol, bottomCol) {
+function buildEquirectSkyCanvas(
+  topCol,
+  horizonCol,
+  bottomCol,
+  { timeMode = 'day', moonIllum = 0.5, moonPhase = 0.5, sunDir = null } = {}
+) {
+  const W = 512;
+  const H = 256;
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 128;
+  c.width = W;
+  c.height = H;
   const ctx = c.getContext('2d');
 
-  const toCss = (col) =>
-    `rgb(${Math.round(col.r * 255)}, ${Math.round(col.g * 255)}, ${Math.round(col.b * 255)})`;
+  const toCss = (col, a = 1) =>
+    `rgba(${Math.round(Math.min(1, col.r) * 255)}, ${Math.round(Math.min(1, col.g) * 255)}, ${Math.round(Math.min(1, col.b) * 255)}, ${a})`;
 
-  const g = ctx.createLinearGradient(0, 0, 0, 128);
+  const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0.0, toCss(topCol));
   g.addColorStop(0.47, toCss(horizonCol));
-  g.addColorStop(0.54, toCss(horizonCol));
+  g.addColorStop(0.55, toCss(horizonCol));
   g.addColorStop(1.0, toCss(bottomCol));
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 256, 128);
+  ctx.fillRect(0, 0, W, H);
+
+  const isNight = timeMode === 'night';
+  const isDusk = timeMode === 'dusk';
+
+  if (isNight || isDusk) {
+    const nightVis = isNight ? 1.0 : 0.35;
+    const moonWash = isNight ? 1.0 - moonIllum * 0.55 : 0.6;
+
+    // Soft tilted Milky Way galaxy band across the night dome
+    ctx.save();
+    ctx.translate(W * 0.52, H * 0.24);
+    ctx.rotate(-0.32);
+    const mwGrad = ctx.createLinearGradient(0, -34, 0, 34);
+    const mwAlpha = 0.28 * nightVis * moonWash;
+    mwGrad.addColorStop(0.0, 'rgba(90, 115, 165, 0)');
+    mwGrad.addColorStop(0.35, `rgba(115, 138, 195, ${mwAlpha * 0.65})`);
+    mwGrad.addColorStop(0.5, `rgba(182, 186, 224, ${mwAlpha})`);
+    mwGrad.addColorStop(0.65, `rgba(135, 128, 182, ${mwAlpha * 0.6})`);
+    mwGrad.addColorStop(1.0, 'rgba(90, 115, 165, 0)');
+    ctx.fillStyle = mwGrad;
+    ctx.fillRect(-W * 0.65, -34, W * 1.3, 68);
+    // Faint dust-cloud knots along Milky Way core
+    for (let i = 0; i < 42; i++) {
+      const mx = ((i * 73) % W) - W * 0.5;
+      const my = Math.sin(i * 1.7) * 14;
+      const mr = 10 + (i % 16);
+      const kg = ctx.createRadialGradient(mx, my, 1, mx, my, mr);
+      kg.addColorStop(0, `rgba(210, 212, 240, ${0.12 * nightVis * moonWash})`);
+      kg.addColorStop(1, 'rgba(120, 140, 190, 0)');
+      ctx.fillStyle = kg;
+      ctx.beginPath();
+      ctx.arc(mx, my, mr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Multi-magnitude starfield
+    const starCount = isNight ? 320 : 90;
+    for (let i = 0; i < starCount; i++) {
+      const sx = ((i * 197 + 43) % W);
+      const sy = ((i * 89 + 17) % Math.floor(H * 0.44));
+      const r = i % 19 === 0 ? 1.55 : i % 7 === 0 ? 1.15 : 0.72;
+      const alpha = (0.35 + ((i * 37) % 65) / 100) * nightVis * moonWash;
+      const warm = i % 5 === 0;
+      ctx.fillStyle = warm
+        ? `rgba(255, 238, 208, ${alpha})`
+        : `rgba(214, 230, 255, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Moon Disc + Lunar Phase Terminator + Soft Halo
+    const u = sunDir ? ((Math.atan2(sunDir.x, -sunDir.z) / (Math.PI * 2)) + 1.0) % 1.0 : 0.38;
+    const v = sunDir ? 0.5 - Math.asin(Math.max(-0.98, Math.min(0.98, sunDir.y))) / Math.PI : 0.24;
+    const mx = u * W;
+    const my = Math.min(H * 0.42, Math.max(22, v * H));
+    const mr = 9.5;
+    const haloR = 32 + moonIllum * 34;
+    const halo = ctx.createRadialGradient(mx, my, mr * 0.6, mx, my, haloR);
+    halo.addColorStop(0, `rgba(210, 226, 250, ${(0.12 + moonIllum * 0.42) * nightVis})`);
+    halo.addColorStop(1, 'rgba(130, 165, 215, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(mx, my, haloR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Moon lit face clipped cleanly to phase
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(mx, my, mr, 0, Math.PI * 2);
+    ctx.clip();
+    // Subtle dark earthshine disk
+    ctx.fillStyle = `rgba(38, 48, 66, ${0.75 * nightVis})`;
+    ctx.fillRect(mx - mr, my - mr, mr * 2, mr * 2);
+    if (moonIllum > 0.04) {
+      ctx.fillStyle = `rgba(236, 242, 252, ${0.96 * nightVis})`;
+      ctx.beginPath();
+      const waxing = moonPhase <= 0.5;
+      if (moonIllum > 0.94) {
+        ctx.arc(mx, my, mr, 0, Math.PI * 2);
+      } else {
+        // Draw crescent/quarter/gibbous lit half + terminator ellipse
+        ctx.arc(mx, my, mr, waxing ? -Math.PI * 0.5 : Math.PI * 0.5, waxing ? Math.PI * 0.5 : -Math.PI * 0.5, false);
+        ctx.fill();
+        const termW = Math.abs(Math.cos(moonPhase * Math.PI * 2)) * mr;
+        ctx.fillStyle = moonIllum > 0.5 ? `rgba(236, 242, 252, ${0.96 * nightVis})` : `rgba(38, 48, 66, ${0.85 * nightVis})`;
+        ctx.beginPath();
+        ctx.ellipse(mx, my, Math.max(0.5, termW), mr, 0, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      // Subtle lunar maria craters
+      ctx.fillStyle = 'rgba(130, 142, 160, 0.22)';
+      ctx.beginPath();
+      ctx.arc(mx - 2.4, my - 1.5, 2.2, 0, Math.PI * 2);
+      ctx.arc(mx + 2.8, my + 2.1, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Daytime / Dusk Sun Disc & Soft Clouds
+  if (!isNight) {
+    const u = sunDir ? ((Math.atan2(sunDir.x, -sunDir.z) / (Math.PI * 2)) + 1.0) % 1.0 : 0.62;
+    const v = sunDir ? 0.5 - Math.asin(Math.max(-0.98, Math.min(0.98, sunDir.y))) / Math.PI : 0.26;
+    const sx = u * W;
+    const sy = Math.min(H * 0.45, Math.max(18, v * H));
+    const sunHalo = ctx.createRadialGradient(sx, sy, 4, sx, sy, isDusk ? 72 : 54);
+    sunHalo.addColorStop(0, isDusk ? 'rgba(255, 212, 148, 0.95)' : 'rgba(255, 250, 232, 0.95)');
+    sunHalo.addColorStop(0.28, isDusk ? 'rgba(255, 162, 102, 0.45)' : 'rgba(255, 240, 204, 0.34)');
+    sunHalo.addColorStop(1, 'rgba(255, 220, 180, 0)');
+    ctx.fillStyle = sunHalo;
+    ctx.beginPath();
+    ctx.arc(sx, sy, isDusk ? 72 : 54, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft layered clouds across upper dome
+    const cloudCount = timeMode === 'sunny' ? 24 : 38;
+    const cloudBase = isDusk
+      ? 'rgba(232, 168, 142,'
+      : timeMode === 'sunny'
+        ? 'rgba(246, 249, 252,'
+        : 'rgba(218, 226, 234,';
+    for (let i = 0; i < cloudCount; i++) {
+      const cx = ((i * 67 + 20) % W);
+      const cy = 22 + ((i * 31) % 78);
+      const cw = 26 + (i % 5) * 14;
+      const ch = 7 + (i % 3) * 5;
+      const alpha = (timeMode === 'sunny' ? 0.34 : 0.48) - (cy / 240);
+      const cg = ctx.createRadialGradient(cx, cy, 2, cx, cy, cw);
+      cg.addColorStop(0, `${cloudBase} ${Math.max(0.08, alpha)})`);
+      cg.addColorStop(1, `${cloudBase} 0)`);
+      ctx.save();
+      ctx.scale(1, ch / cw);
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(cx, cy * (cw / ch), cw, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  } else {
+    // Faint moonlit clouds at night (brighter on Full Moon!)
+    for (let i = 0; i < 16; i++) {
+      const cx = ((i * 97 + 15) % W);
+      const cy = 28 + ((i * 29) % 68);
+      const cw = 32 + (i % 4) * 14;
+      const ch = 8 + (i % 3) * 4;
+      const alpha = 0.08 + moonIllum * 0.14;
+      const cg = ctx.createRadialGradient(cx, cy, 2, cx, cy, cw);
+      cg.addColorStop(0, `rgba(148, 172, 206, ${alpha})`);
+      cg.addColorStop(1, 'rgba(120, 145, 180, 0)');
+      ctx.save();
+      ctx.scale(1, ch / cw);
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(cx, cy * (cw / ch), cw, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
   return c;
 }
 
@@ -312,7 +496,7 @@ export async function createPlayCanvasEngineBridge(canvas, { isMobile = false } 
   app.setCanvasResolution(pc.RESOLUTION_AUTO);
 
   const nativeDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-  device.maxPixelRatio = isSoftwareGl ? 1.0 : Math.min(nativeDpr, isMobile ? 1.45 : 1.85);
+  device.maxPixelRatio = isSoftwareGl ? 1.0 : Math.min(nativeDpr, isMobile ? 1.15 : 1.55);
   app.resizeCanvas(window.innerWidth, window.innerHeight);
 
   // =========================================================================
@@ -347,9 +531,9 @@ export async function createPlayCanvasEngineBridge(canvas, { isMobile = false } 
 
   const cameraFrame = new pc.CameraFrame(app, cameraEntity.camera);
   cameraFrame.rendering.toneMapping = pc.TONEMAP_ACES2;
-  cameraFrame.rendering.sharpness = isSoftwareGl || isMobile ? 0.0 : 0.32;
+  cameraFrame.rendering.sharpness = isSoftwareGl || isMobile ? 0.0 : 0.28;
   cameraFrame.rendering.samples = 1;
-  cameraFrame.rendering.renderTargetScale = isSoftwareGl ? 0.5 : 1.0;
+  cameraFrame.rendering.renderTargetScale = isSoftwareGl ? 0.5 : isMobile ? 0.85 : 1.0;
 
   // Screen-Space Ambient Occlusion (crisp contact grounding at lighter sample cost!)
   cameraFrame.ssao.type = isSoftwareGl || isMobile ? pc.SSAOTYPE_NONE : pc.SSAOTYPE_LIGHTING;
@@ -364,9 +548,9 @@ export async function createPlayCanvasEngineBridge(canvas, { isMobile = false } 
   cameraFrame.taa.jitter = 0.5;
 
   // Physical HDR Mipmap Bloom — subtle Netflix halation glow on streetlamps & headlights
-  cameraFrame.bloom.intensity = isSoftwareGl ? 0.0 : isMobile ? 0.012 : 0.018;
+  cameraFrame.bloom.intensity = isSoftwareGl ? 0.0 : isMobile ? 0.008 : 0.018;
   cameraFrame.bloom.threshold = 0.96;
-  cameraFrame.bloom.blurLevel = isMobile ? 6 : 8;
+  cameraFrame.bloom.blurLevel = isMobile ? 4 : 8;
 
   // Netflix Prestige ACES 2.0 Color Grading (cool-teal shadows, warm amber highs, balanced contrast)
   cameraFrame.grading.enabled = true;
@@ -405,14 +589,20 @@ export async function createPlayCanvasEngineBridge(canvas, { isMobile = false } 
   let envAtlasTex = null;
   let lastEnvPhaseKey = '';
 
-  function updateEnvironmentIBL(topThreeCol, horizonThreeCol, bottomThreeCol, phaseKey) {
+  function updateEnvironmentIBL(
+    topThreeCol,
+    horizonThreeCol,
+    bottomThreeCol,
+    phaseKey,
+    skyOpts = {}
+  ) {
     if (phaseKey === lastEnvPhaseKey && envAtlasTex) return;
     lastEnvPhaseKey = phaseKey;
 
     const cTop = toPcColor(topThreeCol, new pc.Color());
     const cHor = toPcColor(horizonThreeCol, new pc.Color());
     const cBot = toPcColor(bottomThreeCol, new pc.Color());
-    const skyCanvas = buildEquirectSkyCanvas(cTop, cHor, cBot);
+    const skyCanvas = buildEquirectSkyCanvas(cTop, cHor, cBot, skyOpts);
 
     if (envSourceTex) envSourceTex.destroy();
     if (envSkyboxCube) envSkyboxCube.destroy();
@@ -533,7 +723,7 @@ export async function createPlayCanvasEngineBridge(canvas, { isMobile = false } 
     if (threeMat.emissive && (threeMat.emissive.r > 0.01 || threeMat.emissive.g > 0.01 || threeMat.emissive.b > 0.01)) {
       return true;
     }
-    if (/veh|light|neon|glow|fluor|bulb|lamp|glass|window|corpse|flame|smoke|fire/.test(nm)) {
+    if (/headlight|taillight|reverselight|strobe|neon|glow|fluor|bulb|flame|smoke|fire|dome|dash|corpse/.test(nm)) {
       return true;
     }
     return false;
@@ -545,7 +735,18 @@ export async function createPlayCanvasEngineBridge(canvas, { isMobile = false } 
       fallback.update();
       return fallback;
     }
-    const key = `${threeMat.uuid}_vc${hasVertexColors ? 1 : 0}`;
+    const isAnimatedMat = isLikelyAnimatedMaterial(threeMat, meshName);
+    const texSig = [
+      threeMat.map ? `${threeMat.map.uuid}:${threeMat.map.repeat.x.toFixed(2)},${threeMat.map.repeat.y.toFixed(2)}` : '0',
+      threeMat.normalMap ? threeMat.normalMap.uuid : '0',
+      threeMat.bumpMap ? threeMat.bumpMap.uuid : '0',
+      threeMat.roughnessMap ? threeMat.roughnessMap.uuid : '0',
+      threeMat.metalnessMap ? threeMat.metalnessMap.uuid : '0',
+      threeMat.emissiveMap ? threeMat.emissiveMap.uuid : '0',
+    ].join('|');
+    const key = !isAnimatedMat
+      ? `st_${threeMat.isMeshBasicMaterial ? 'b' : 's'}_${threeMat.color ? threeMat.color.getHexString() : 'fff'}_r${Math.round((threeMat.roughness ?? 0.82) * 20)}_m${Math.round((threeMat.metalness ?? 0.04) * 20)}_vc${hasVertexColors ? 1 : 0}_s${threeMat.side}_t${threeMat.transparent ? Math.round((threeMat.opacity ?? 1) * 20) : 'op'}_a${Math.round((threeMat.alphaTest ?? 0) * 20)}_f${threeMat.fog !== false ? 1 : 0}_${texSig}`
+      : `${threeMat.uuid}_vc${hasVertexColors ? 1 : 0}`;
     if (matCache.has(key)) return matCache.get(key);
 
     const pm = new pc.StandardMaterial();
@@ -632,7 +833,7 @@ export async function createPlayCanvasEngineBridge(canvas, { isMobile = false } 
           pm.normalMapTiling.set(threeMat.normalMap.repeat.x, threeMat.normalMap.repeat.y);
           pm.bumpiness = threeMat.normalScale ? threeMat.normalScale.x : 1.0;
         }
-      } else if (threeMat.bumpMap) {
+      } else if (threeMat.bumpMap && !isSoftwareGl) {
         const bTex = convertTexture(threeMat.bumpMap, true);
         if (bTex) {
           pm.heightMap = bTex;
@@ -680,7 +881,7 @@ export async function createPlayCanvasEngineBridge(canvas, { isMobile = false } 
     pm.update();
     matCache.set(key, pm);
 
-    if (isLikelyAnimatedMaterial(threeMat, meshName)) {
+    if (isAnimatedMat) {
       animatedMaterials.push({
         threeMat,
         pcMat: pm,
@@ -888,6 +1089,7 @@ export async function createPlayCanvasEngineBridge(canvas, { isMobile = false } 
       const mi = new pc.MeshInstance(pcMesh, pcMat, ent);
       mi.castShadow = castShadow;
       mi.receiveShadow = receiveShadow;
+      mi.cull = true;
       ent.addComponent('render', {
         meshInstances: [mi],
         castShadows: castShadow,
@@ -1292,7 +1494,30 @@ export async function createPlayCanvasEngineBridge(canvas, { isMobile = false } 
       }
     }
 
-    threeScene.updateMatrixWorld();
+    // Update transforms ONLY on moving top-level simulation subtrees + camera (skips 3,000+ static trees, road & terrain!)
+    const threeChildren = threeScene.children;
+    for (let i = 0; i < threeChildren.length; i++) {
+      const ch = threeChildren[i];
+      const nm = ch.name || '';
+      if (
+        nm === 'FromValleyTerrain' ||
+        nm === 'FromRoadNetwork' ||
+        nm === 'FromForestAndFoliage' ||
+        nm === 'FromUndergroundTunnelNetwork'
+      ) {
+        continue;
+      }
+      if (nm === 'FromTownLandmarks') {
+        const lms = ch.children;
+        for (let k = 0; k < lms.length; k++) {
+          const lmGroup = lms[k];
+          if (lmGroup.userData?.dynamic) lmGroup.updateMatrixWorld(true);
+        }
+        continue;
+      }
+      ch.updateMatrixWorld(true);
+    }
+    threeCamera.updateMatrixWorld(true);
 
     // Run native PlayCanvas Game Engine entity updaters (e.g. Drivable Ambulance #45!)
     for (let i = 0; i < nativeUpdaters.length; i++) {
@@ -1320,15 +1545,30 @@ export async function createPlayCanvasEngineBridge(canvas, { isMobile = false } 
         const timeMode = atmosphere?.getTimeMode?.() || 'day';
 
     if (hemiThreeLight) {
+      const clk = atmosphere?.getClockState?.();
+      const moonIllum = clk?.moonIllumination ?? 0.5;
+      const moonPhase = clk?.moonPhase ?? 0.5;
+      const nightBright = 0.62 + moonIllum * 0.72; // New Moon dark (0.62) -> Full Moon bright (1.34)
       toPcColor(hemiThreeLight.color, app.scene.ambientLight);
       app.scene.skyboxIntensity =
-        timeMode === 'night' ? 0.92 : timeMode === 'dusk' ? 1.18 : timeMode === 'day' ? 1.32 : 1.42;
+        timeMode === 'night'
+          ? nightBright
+          : timeMode === 'dusk'
+            ? 1.18
+            : timeMode === 'day'
+              ? 1.32
+              : 1.42;
       if (threeScene.fog) {
+        const sunDirVec = sunThreeLight
+          ? _tmpDir.subVectors(sunThreeLight.position, sunThreeLight.target.position).normalize()
+          : null;
+        const iblKey = `${timeMode}_${clk?.day ?? 1}`;
         updateEnvironmentIBL(
           hemiThreeLight.color,
           threeScene.fog.color,
           hemiThreeLight.groundColor || hemiThreeLight.color,
-          timeMode
+          iblKey,
+          { timeMode, moonIllum, moonPhase, sunDir: sunDirVec }
         );
       }
     }
@@ -1343,23 +1583,37 @@ export async function createPlayCanvasEngineBridge(canvas, { isMobile = false } 
     }
 
     // 3. Sync Clustered Street Lamps & Building Interiors
+    const liveMobile = isMobile || device.width <= 960;
+    const isDaylightMode = timeMode === 'day' || timeMode === 'sunny';
     const lampPower =
-      timeMode === 'night' ? 4.4 : timeMode === 'dusk' ? 3.2 : timeMode === 'day' ? 1.65 : 0.25;
+      timeMode === 'night' ? 4.4 : timeMode === 'dusk' ? 3.2 : 0.0;
 
+    const lampMaxDistSq = isSoftwareGl ? 68 * 68 : liveMobile ? 95 * 95 : 155 * 155;
     for (let i = 0; i < clusteredStreetLamps.length; i++) {
       const sl = clusteredStreetLamps[i];
+      if (lampPower <= 0.05) {
+        if (sl.entity.enabled) sl.entity.enabled = false;
+        continue;
+      }
       const dx = sl.pos.x - _tmpPos.x;
       const dz = sl.pos.z - _tmpPos.z;
-      const active = lampPower > 0.15 && dx * dx + dz * dz < 185 * 185;
+      const active = dx * dx + dz * dz < lampMaxDistSq;
       sl.entity.enabled = active;
       if (active) sl.entity.light.intensity = lampPower;
     }
 
+    const intMaxDistSq = isDaylightMode
+      ? 24 * 24
+      : isSoftwareGl
+        ? 36 * 36
+        : liveMobile
+          ? 52 * 52
+          : 82 * 82;
     for (let i = 0; i < clusteredInteriorLights.length; i++) {
       const il = clusteredInteriorLights[i];
       const dx = il.worldPos.x - _tmpPos.x;
       const dz = il.worldPos.z - _tmpPos.z;
-      const active = Boolean(il.source.visible) && il.source.intensity > 0.1 && dx * dx + dz * dz < 115 * 115;
+      const active = Boolean(il.source.visible) && il.source.intensity > 0.1 && dx * dx + dz * dz < intMaxDistSq;
       il.entity.enabled = active;
       if (active) {
         il.entity.light.intensity = Math.min(4.2, il.source.intensity * 0.22);
@@ -1592,13 +1846,14 @@ export async function createPlayCanvasEngineBridge(canvas, { isMobile = false } 
     const low = mode === 'low' || isSoftwareGl;
     cameraFrame.ssao.type = low || isMobile ? pc.SSAOTYPE_NONE : pc.SSAOTYPE_LIGHTING;
     cameraFrame.taa.enabled = !low && !isMobile;
-    cameraFrame.rendering.sharpness = low || isMobile ? 0.0 : 0.32;
-    cameraFrame.bloom.intensity = isSoftwareGl || low ? 0.0 : isMobile ? 0.012 : 0.022;
-    cameraFrame.bloom.blurLevel = low || isMobile ? 6 : 10;
+    cameraFrame.rendering.sharpness = low || isMobile ? 0.0 : 0.28;
+    cameraFrame.rendering.renderTargetScale = isSoftwareGl ? 0.5 : isMobile ? (low ? 0.78 : 0.88) : low ? 0.85 : 1.0;
+    cameraFrame.bloom.intensity = isSoftwareGl || low ? 0.0 : isMobile ? 0.008 : 0.02;
+    cameraFrame.bloom.blurLevel = low || isMobile ? 4 : 8;
     cameraFrame.colorEnhance.enabled = !isSoftwareGl && !low;
-    sunEntity.light.shadowDistance = low ? 72 : isMobile ? 90 : 120;
-    sunEntity.light.shadowResolution = low ? 1024 : 2048;
-    sunEntity.light.numCascades = low ? 1 : 2;
+    sunEntity.light.shadowDistance = low ? 58 : isMobile ? 76 : 115;
+    sunEntity.light.shadowResolution = low ? 768 : isMobile ? 1024 : 2048;
+    sunEntity.light.numCascades = low || isMobile ? 1 : 2;
     cameraFrame.update();
   }
 
@@ -1715,8 +1970,9 @@ export async function createPlayCanvasEngineBridge(canvas, { isMobile = false } 
     filmGrain.enabled = Boolean(grain) && g.grain > 0;
     filmGrain.intensity = Boolean(grain) ? g.grain : 0;
 
-    cameraFrame.bloom.intensity = !bloom || !isHd ? 0.0 : isMobile ? g.bloom * 0.68 : g.bloom;
-    cameraFrame.bloom.blurLevel = isMobile || !isHd ? 6 : 8;
+    cameraFrame.bloom.intensity = !bloom || !isHd ? 0.0 : isMobile ? g.bloom * 0.45 : g.bloom;
+    cameraFrame.bloom.blurLevel = isMobile || !isHd ? 4 : 8;
+    cameraFrame.rendering.renderTargetScale = isSoftwareGl ? 0.5 : !isHd ? (isMobile ? 0.78 : 0.85) : isMobile ? 0.88 : 1.0;
 
     cameraFrame.ssao.type =
       !isHd || isMobile || shading !== 'high' ? pc.SSAOTYPE_NONE : pc.SSAOTYPE_LIGHTING;
@@ -1727,12 +1983,12 @@ export async function createPlayCanvasEngineBridge(canvas, { isMobile = false } 
       sunEntity.light.castShadows = false;
     } else if (shading === 'medium' || !isHd) {
       sunEntity.light.castShadows = true;
-      sunEntity.light.shadowDistance = isMobile ? 76 : 92;
-      sunEntity.light.shadowResolution = 1024;
+      sunEntity.light.shadowDistance = isMobile ? 68 : 88;
+      sunEntity.light.shadowResolution = isMobile ? 768 : 1024;
       sunEntity.light.numCascades = 1;
     } else {
       sunEntity.light.castShadows = true;
-      sunEntity.light.shadowDistance = isMobile ? 86 : 110;
+      sunEntity.light.shadowDistance = isMobile ? 76 : 110;
       sunEntity.light.shadowResolution = isMobile ? 1024 : 2048;
       sunEntity.light.numCascades = isMobile ? 1 : 2;
     }

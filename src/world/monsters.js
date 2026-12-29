@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LANDMARKS } from '../data/townLayout.js';
 import { getTerrainHeight } from './terrain.js';
 import { triggerFromLoopEffect } from './fromLoop.js';
 import {
@@ -162,6 +163,9 @@ export class MonsterManager {
     this._lastPlayerPos = new THREE.Vector3();
     this._camDir = new THREE.Vector3();
     this._carWorldPos = new THREE.Vector3();
+    this._shelters = [];
+    this._allExteriorDoors = [];
+    this._buildShelterRegistry();
 
     const sleepSpots = caveInfo?.sleepSpots || [];
     for (let i = 0; i < CREATURE_ROSTER.length; i++) {
@@ -379,6 +383,140 @@ export class MonsterManager {
     this._whisperHideTimer = 4.6;
   }
 
+  _buildShelterRegistry() {
+    const SHELTER_SPECS = {
+      colony_house: { hx: 11.4, hz: 7.2, doors: ['colony_main_front_door', 'colony_roof_terrace_door', 'colony_rooftop_door'] },
+      clinic: { hx: 14.2, hz: 9.2, doors: ['clinic_front_door'] },
+      diner: {
+        hx: 9.2,
+        hz: 5.0,
+        extraCheck: (lx, lz) => lx >= -8.8 && lx <= 4.6 && lz >= -9.8 && lz <= -4.4,
+        doors: ['diner_front_door', 'diner_side_door', 'diner_back_exit'],
+      },
+      post_office: { hx: 7.4, hz: 5.2, doors: ['post_office_front_door'] },
+      church: { hx: 5.0, hz: 7.6, doors: ['church_front_door'] },
+      gas_station: { hx: 4.8, hz: 7.5, doors: ['bar_front_door'] },
+      barn: { hx: 6.5, hz: 8.5, doors: ['barn_front_door_left', 'barn_front_door_right'] },
+      bus: { hx: 1.7, hz: 7.0, doors: ['grand_rapids_bus_door'] },
+      grey_house: { hx: 5.8, hz: 6.0, doors: ['grey_house_front', 'grey_house_back'] },
+      blue_house: { hx: 5.8, hz: 6.0, doors: ['blue_house_front', 'blue_house_back'] },
+      liu_house: { hx: 5.8, hz: 6.0, doors: ['liu_house_front', 'liu_house_back'] },
+      sara_house: { hx: 5.8, hz: 6.0, doors: ['sara_house_front', 'sara_house_back'] },
+      matthews_house: { hx: 5.8, hz: 6.0, doors: ['matthews_house_front', 'matthews_house_back'] },
+    };
+
+    const doorById = new Map();
+    if (Array.isArray(this.doorsList)) {
+      for (let i = 0; i < this.doorsList.length; i++) {
+        const dr = this.doorsList[i];
+        if (dr?.id) doorById.set(dr.id, dr);
+      }
+    }
+
+    for (let i = 0; i < LANDMARKS.length; i++) {
+      const lm = LANDMARKS[i];
+      const spec = SHELTER_SPECS[lm.id];
+      if (!spec) continue;
+      const rotY = lm.rotY || 0;
+      const cosR = Math.cos(rotY);
+      const sinR = Math.sin(rotY);
+
+      const contains = (wx, wz) => {
+        const dx = wx - lm.x;
+        const dz = wz - lm.z;
+        const lx = dx * cosR - dz * sinR;
+        const lz = dx * sinR + dz * cosR;
+        if (Math.abs(lx) <= spec.hx && Math.abs(lz) <= spec.hz) return true;
+        return spec.extraCheck ? spec.extraCheck(lx, lz) : false;
+      };
+
+      const shelter = {
+        id: lm.id,
+        cx: lm.x,
+        cz: lm.z,
+        radius: Math.hypot(spec.hx, spec.hz) + 4.5,
+        contains,
+        doors: [],
+      };
+
+      for (const did of spec.doors) {
+        const dr = doorById.get(did);
+        if (!dr?.worldPos) continue;
+        // Pick cardinal outward/inward threshold points relative to building local axes
+        const dx = dr.worldPos.x - lm.x;
+        const dz = dr.worldPos.z - lm.z;
+        const lx = dx * cosR - dz * sinR;
+        const lz = dx * sinR + dz * cosR;
+        const nxL = Math.abs(lx / Math.max(1, spec.hx)) >= Math.abs(lz / Math.max(1, spec.hz)) ? Math.sign(lx || 1) : 0;
+        const nzL = nxL === 0 ? Math.sign(lz || 1) : 0;
+        const outWx = dr.worldPos.x + (nxL * cosR + nzL * sinR) * 1.75;
+        const outWz = dr.worldPos.z + (-nxL * sinR + nzL * cosR) * 1.75;
+        const inWx = dr.worldPos.x - (nxL * cosR + nzL * sinR) * 1.95;
+        const inWz = dr.worldPos.z - (-nxL * sinR + nzL * cosR) * 1.95;
+
+        let stairApproach = null;
+        if (did === 'colony_main_front_door') {
+          stairApproach = { x: lm.x - 3.4, z: lm.z + 13.0 };
+        } else if (did === 'clinic_front_door') {
+          const stX = lm.x + (-1.5 * cosR + 12.2 * sinR);
+          const stZ = lm.z + (-(-1.5) * sinR + 12.2 * cosR);
+          stairApproach = { x: stX, z: stZ };
+        }
+
+        const entry = {
+          id: did,
+          door: dr,
+          outPos: { x: outWx, z: outWz },
+          inPos: { x: inWx, z: inWz },
+          stairApproach,
+        };
+        shelter.doors.push(entry);
+        this._allExteriorDoors.push(dr);
+      }
+
+      this._shelters.push(shelter);
+    }
+  }
+
+  _findShelterContaining(x, z) {
+    for (let i = 0; i < this._shelters.length; i++) {
+      if (this._shelters[i].contains(x, z)) return this._shelters[i];
+    }
+    return null;
+  }
+
+  _hasOpenExteriorDoor(shelter, x, z) {
+    if (shelter?.doors?.length) {
+      for (let i = 0; i < shelter.doors.length; i++) {
+        const dr = shelter.doors[i].door;
+        if (dr && (dr.isOpen || (dr.openAmount ?? 0) > 0.35)) {
+          return true;
+        }
+      }
+      return false;
+    }
+    for (let i = 0; i < this._allExteriorDoors.length; i++) {
+      const dr = this._allExteriorDoors[i];
+      if (!dr?.worldPos) continue;
+      if (Math.hypot(dr.worldPos.x - x, dr.worldPos.z - z) <= 18 && (dr.isOpen || (dr.openAmount ?? 0) > 0.35)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  _isShelterProtected(shelter, x, z) {
+    const qx = shelter ? shelter.cx : x;
+    const qz = shelter ? shelter.cz : z;
+    const hasTalisman =
+      (this.talismans?.hasTalismanNear?.(x, z, 26) ?? false) ||
+      (shelter ? (this.talismans?.hasTalismanNear?.(qx, qz, 26) ?? false) : false);
+    if (!hasTalisman) return false;
+    // FROM Rule: An open exterior door breaks the Talisman's seal even if the Talisman is hanging on the frame!
+    if (this._hasOpenExteriorDoor(shelter, x, z)) return false;
+    return true;
+  }
+
   _isPointIndoors(x, z) {
     if (!this.floorZones || !this.floorZones.length) return false;
     for (let i = 0; i < this.floorZones.length; i++) {
@@ -394,13 +532,15 @@ export class MonsterManager {
 
   _isInsideProtectedZone(x, z) {
     if (!this._isPointIndoors(x, z)) return false;
-    return this.talismans?.hasTalismanNear?.(x, z, 26) ?? true;
+    const shelter = this._findShelterContaining(x, z);
+    return this._isShelterProtected(shelter, x, z);
   }
 
   _isNpcProtected(npc) {
     if (!npc || npc.dead) return true;
     if (!this._isPointIndoors(npc.x, npc.z)) return false;
-    return this.talismans?.hasTalismanNear?.(npc.x, npc.z, 26) ?? false;
+    const shelter = this._findShelterContaining(npc.x, npc.z);
+    return this._isShelterProtected(shelter, npc.x, npc.z);
   }
 
   _tryBreachUnprotectedDoor(x, z) {
@@ -433,7 +573,11 @@ export class MonsterManager {
       ) {
         continue;
       }
-      if (Math.hypot(dr.worldPos.x - x, dr.worldPos.z - z) < 2.35) {
+      if (Math.hypot(dr.worldPos.x - x, dr.worldPos.z - z) < 2.45) {
+        if (dr.isOpen && (dr.openAmount ?? 1) >= 0.45) {
+          // Door is already open — walk right in!
+          continue;
+        }
         // Monsters can NEVER open a door shielded by a Talisman!
         if (this.talismans?.hasTalismanNear?.(dr.worldPos.x, dr.worldPos.z, 18)) {
           continue;
@@ -454,16 +598,30 @@ export class MonsterManager {
     // Check car talisman BEFORE _isIndoors so parking on a porch/deck never falsely fails!
     if (controller.seatedVehicle?.vehicleGroup) {
       const vg = controller.seatedVehicle.vehicleGroup;
-      if (vg.userData?.hasCarTalisman) return true;
-      let hasTalisman = false;
-      vg.traverse((o) => {
-        if (o.visible && o.userData?.isTalisman) hasTalisman = true;
-      });
-      if (hasTalisman) return true;
+      let hasTalisman = Boolean(vg.userData?.hasCarTalisman);
+      if (!hasTalisman) {
+        vg.traverse((o) => {
+          if (o.visible && o.userData?.isTalisman) hasTalisman = true;
+        });
+      }
+      if (hasTalisman) {
+        const pivots = vg.userData?.vehicleDoorPivots;
+        let carDoorOpen = false;
+        if (pivots) {
+          for (const k in pivots) {
+            if ((pivots[k]?.openAmount ?? 0) > 0.35) {
+              carDoorOpen = true;
+              break;
+            }
+          }
+        }
+        if (!carDoorOpen) return true;
+      }
     }
-    // Inside any building or Bus with a Talisman on the door
+    // Inside any building or Bus with a Talisman AND closed exterior doors
     if (controller._isIndoors?.(controller.pos.x, controller.pos.z)) {
-      return this.talismans?.hasTalismanNear?.(controller.pos.x, controller.pos.z, 26) ?? true;
+      const shelter = this._findShelterContaining(controller.pos.x, controller.pos.z);
+      return this._isShelterProtected(shelter, controller.pos.x, controller.pos.z);
     }
     return false;
   }
@@ -915,14 +1073,79 @@ export class MonsterManager {
         tz = playerPos.z;
       }
 
-      const dx = tx - c.x;
-      const dz = tz - c.z;
-      const d = Math.hypot(dx, dz);
+      let moveTx = tx;
+      let moveTz = tz;
       const inProtectedCar = !!(stalkingPlayer && playerInProtectedCar);
+
+      // Door-Memory Pursuit: when hunting targets packed inside an unsealed (no Talisman OR open door) shelter,
+      // monsters remember that shelter's doors and route through the exterior doorway instead of ramming outer walls!
+      const targetShelter =
+        !inProtectedCar && (!stalkingPlayer || !playerProtected) && (targetNpc || stalkingPlayer)
+          ? this._findShelterContaining(tx, tz)
+          : null;
+
+      if (
+        targetShelter &&
+        targetShelter.doors.length > 0 &&
+        !this._isShelterProtected(targetShelter, tx, tz) &&
+        !targetShelter.contains(c.x, c.z)
+      ) {
+        let chosen =
+          c.navShelterId === targetShelter.id && c.navDoor
+            ? targetShelter.doors.find((d) => d.id === c.navDoor.id) || null
+            : null;
+        const anyOpenDoor = targetShelter.doors.find(
+          (d) => d.door.isOpen || (d.door.openAmount ?? 0) > 0.35
+        );
+        if (anyOpenDoor && (!chosen || (!chosen.door.isOpen && (chosen.door.openAmount ?? 0) <= 0.35))) {
+          chosen = anyOpenDoor;
+        }
+        if (!chosen) {
+          let bestDoorDist = Infinity;
+          for (let di = 0; di < targetShelter.doors.length; di++) {
+            const cand = targetShelter.doors[di];
+            const dd = Math.hypot(cand.door.worldPos.x - c.x, cand.door.worldPos.z - c.z);
+            if (dd < bestDoorDist) {
+              bestDoorDist = dd;
+              chosen = cand;
+            }
+          }
+        }
+        if (chosen) {
+          c.navShelterId = targetShelter.id;
+          c.navDoor = chosen;
+          const dwPos = chosen.door.worldPos;
+          const distDoor = Math.hypot(dwPos.x - c.x, dwPos.z - c.z);
+          if (chosen.stairApproach && distDoor > 3.6 && Math.hypot(chosen.stairApproach.x - c.x, chosen.stairApproach.z - c.z) > 1.8) {
+            const distStairToDoor = Math.hypot(chosen.stairApproach.x - dwPos.x, chosen.stairApproach.z - dwPos.z);
+            if (Math.hypot(chosen.outPos.x - c.x, chosen.outPos.z - c.z) > distStairToDoor * 0.75) {
+              moveTx = chosen.stairApproach.x;
+              moveTz = chosen.stairApproach.z;
+            } else {
+              moveTx = chosen.outPos.x;
+              moveTz = chosen.outPos.z;
+            }
+          } else if (distDoor > 1.95) {
+            moveTx = chosen.outPos.x;
+            moveTz = chosen.outPos.z;
+          } else {
+            moveTx = chosen.inPos.x;
+            moveTz = chosen.inPos.z;
+          }
+        }
+      } else {
+        c.navShelterId = null;
+        c.navDoor = null;
+      }
+
+      const dx = moveTx - c.x;
+      const dz = moveTz - c.z;
+      const d = Math.hypot(dx, dz);
+      const goalDist = Math.hypot(tx - c.x, tz - c.z);
       const stopDist = inProtectedCar ? 3.85 : stalkingPlayer && playerProtected ? 5.2 : 1.35;
       const moveSpeed = (stalkingPlayer || targetNpc ? 2.9 : 1.85) * stunSpeedMult;
 
-      if (d > stopDist) {
+      if (goalDist > stopDist && d > 0.12) {
         const dirX = dx / (d || 1);
         const dirZ = dz / (d || 1);
         const step = moveSpeed * safeDt;
@@ -1023,14 +1246,14 @@ export class MonsterManager {
 
       // Monster Form when close & attacking unprotected target (stays smiling human when trying to lure through glass!)
       const closeThreat = playerAlive && !playerProtected && distToPlayer < 12.0;
-      c.rig.setMonsterForm(closeThreat || (targetNpc && d < 6.0));
+      c.rig.setMonsterForm(closeThreat || (targetNpc && goalDist < 6.0));
       if (closeThreat) {
         c.rig.leftArm.rotation.x = -1.28;
         c.rig.rightArm.rotation.x = -1.28;
       }
 
       // Catch unprotected human NPC -> start visible 1.6s eating sequence before Turn / Body Drop / Display!
-      if (targetNpc && d < 1.9 && c.attackCooldown <= 0 && !this._isNpcProtected(targetNpc) && !targetNpc.beingEatenBy) {
+      if (targetNpc && goalDist < 1.9 && c.attackCooldown <= 0 && !this._isNpcProtected(targetNpc) && !targetNpc.beingEatenBy) {
         this._playShriek(true);
         c.eatingNpc = { npc: targetNpc, timer: 1.6, elapsed: 0 };
         targetNpc.beingEatenBy = c;

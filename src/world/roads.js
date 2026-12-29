@@ -209,7 +209,6 @@ function buildPowerLines(roadGroup) {
 
   const lampFxGroup = new THREE.Group();
   lampFxGroup.name = 'StreetLampVolumetricFX';
-  lampFxGroup.userData.dynamic = true;
 
   const poleMat = new THREE.MeshStandardMaterial({
     color: 0x4b3f34,

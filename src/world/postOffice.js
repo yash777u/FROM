@@ -290,10 +290,8 @@ export function buildExactPostOffice(lm, baseY, textures) {
   const loadPromise = SHARED_GLTF_LOADER.loadAsync('./models/post_office.glb')
     .then((gltf) => {
       const model = gltf.scene;
-      model.userData.dynamic = true;
 
       model.traverse((node) => {
-        node.userData.dynamic = true;
         if (!node.isMesh) return;
 
         const mats = Array.isArray(node.material) ? node.material : [node.material];

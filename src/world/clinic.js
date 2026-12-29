@@ -273,13 +273,11 @@ export function buildExactClinic(lm, baseY, _textures) {
   addLocalCollider(-11.6, -6.4, 1.12, 0.68, { ...B_COL, surfTopY: BASEMENT_Y + 0.5 });
   addLocalCollider(-8.5, -8.35, 0.74, 0.3, B_COL);
 
-  // Exterior Monkey Bars & Parked T.R.O.Y. Ambulance #45
+  // Exterior Monkey Bars (Drivable Ambulance #45 spawned separately in vehicles.js)
   const mbX = -16.8;
   const mbZ = 3.0;
   addLocalCollider(mbX, mbZ - 1.75, 0.5, 0.14, { minY: -0.2, maxY: 2.55 });
   addLocalCollider(mbX, mbZ + 1.75, 0.5, 0.14, { minY: -0.2, maxY: 2.55 });
-  const ambWorld = toWorld(14.5, 11.8);
-  colliders.push({ x: ambWorld.x, z: ambWorld.z, hx: 1.3, hz: 3.1, rotY: rotY - 0.38 });
 
   // =========================================================================
   // 3. SYNCHRONOUS 5 INTERACTIVE HINGED DOORS + SITTABLE CLINIC CHAIR
@@ -402,10 +400,8 @@ export function buildExactClinic(lm, baseY, _textures) {
   const loadPromise = SHARED_GLTF_LOADER.loadAsync('./models/clinic.glb')
     .then((gltf) => {
       const model = gltf.scene;
-      model.userData.dynamic = true;
 
       model.traverse((node) => {
-        node.userData.dynamic = true;
         if (!node.isMesh) return;
 
         const mats = Array.isArray(node.material) ? node.material : [node.material];

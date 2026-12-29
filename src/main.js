@@ -74,18 +74,18 @@ let postprocessing = null;
 
 let currentQualityMode = 'auto'; // 'auto' | 'high' | 'low'
 const nativeDpr = window.devicePixelRatio || 1;
-let activeDpr = Math.min(nativeDpr, isMobile ? 1.5 : 2.0);
+let activeDpr = Math.min(nativeDpr, isMobile ? 1.15 : 1.55);
 
 const applyPixelRatio = (qualityMode = currentQualityMode, customDpr = null) => {
   currentQualityMode = qualityMode;
   if (customDpr !== null) {
     activeDpr = customDpr;
   } else if (qualityMode === 'high') {
-    activeDpr = Math.min(nativeDpr, 2.25);
+    activeDpr = Math.min(nativeDpr, 1.85);
   } else if (qualityMode === 'low') {
-    activeDpr = Math.min(nativeDpr, 1.1);
+    activeDpr = Math.min(nativeDpr, 0.95);
   } else {
-    activeDpr = Math.min(nativeDpr, isMobile ? 1.5 : 2.0);
+    activeDpr = Math.min(nativeDpr, isMobile ? 1.15 : 1.55);
   }
   if (pcEngine) {
     pcEngine.setSize(window.innerWidth, window.innerHeight, activeDpr);
@@ -482,24 +482,20 @@ async function initWorld() {
     startTown();
   });
 
-  // Handle window resize & mobile orientation changes (rAF-debounced & preserves manual quality mode!)
-  let resizeRaf = 0;
+  // Handle window resize & mobile orientation changes synchronously so canvas & CameraFrame
+  // match the active viewport immediately (prevents delayed FBO rebuilds after resize)!
   let lastResizeW = window.innerWidth;
   let lastResizeH = window.innerHeight;
   window.addEventListener('resize', () => {
-    if (resizeRaf) return;
-    resizeRaf = requestAnimationFrame(() => {
-      resizeRaf = 0;
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      if (w === lastResizeW && h === lastResizeH) return;
-      lastResizeW = w;
-      lastResizeH = h;
-      camera.aspect = w / h;
-      camera.fov = w < h ? 70 : 60;
-      camera.updateProjectionMatrix();
-      applyPixelRatio(currentQualityMode);
-    });
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (w === lastResizeW && h === lastResizeH) return;
+    lastResizeW = w;
+    lastResizeH = h;
+    camera.aspect = w / h;
+    camera.fov = w < h ? 70 : 60;
+    camera.updateProjectionMatrix();
+    applyPixelRatio(currentQualityMode);
   });
 
   // Unified Engine-on-Engine Frame Step: Three.js runs world/physics/AI simulation,
@@ -513,27 +509,28 @@ async function initWorld() {
   let lastStepDt = 0.016;
 
   function stepSimulation(rawDt) {
-    const dt = Math.min(rawDt, 0.05);
+    const dt = Math.min(rawDt, 0.065);
+    const ctrlDt = Math.min(rawDt, 0.14);
     lastStepDt = dt;
     elapsed += dt;
     frameCount++;
 
     // Adaptive Dynamic Resolution Scaler with hysteresis & cooldown (eliminates shimmer/rebuild spikes!)
-    if (controller.active && currentQualityMode === 'auto' && rawDt > 0 && rawDt < 0.2) {
+    if (controller.active && currentQualityMode === 'auto' && rawDt > 0 && rawDt < 0.25) {
       if (drsCooldown > 0) {
         drsCooldown -= rawDt;
       } else {
         drsFrames++;
         drsAccum += rawDt;
-        if (drsAccum >= 1.8) {
+        if (drsAccum >= 1.6) {
           const avgFps = drsFrames / drsAccum;
-          const maxAuto = Math.min(nativeDpr, isMobile ? 1.5 : 2.0);
-          const minAuto = Math.min(nativeDpr, isMobile ? 0.95 : 1.05);
-          if (avgFps < 40 && activeDpr > minAuto + 0.05) {
-            applyPixelRatio('auto', Math.max(minAuto, Number((activeDpr - 0.15).toFixed(2))));
-            drsCooldown = 2.6;
+          const maxAuto = Math.min(nativeDpr, isMobile ? 1.15 : 1.55);
+          const minAuto = Math.min(nativeDpr, isMobile ? 0.78 : 0.95);
+          if (avgFps < 38 && activeDpr > minAuto + 0.05) {
+            applyPixelRatio('auto', Math.max(minAuto, Number((activeDpr - 0.14).toFixed(2))));
+            drsCooldown = 2.4;
           } else if (avgFps > 57 && activeDpr < maxAuto - 0.05) {
-            applyPixelRatio('auto', Math.min(maxAuto, Number((activeDpr + 0.1).toFixed(2))));
+            applyPixelRatio('auto', Math.min(maxAuto, Number((activeDpr + 0.08).toFixed(2))));
             drsCooldown = 3.2;
           }
           drsFrames = 0;
@@ -572,7 +569,7 @@ async function initWorld() {
       camera.position.set(Math.sin(a) * 195, 76, 120 + Math.cos(a) * 65);
       camera.lookAt(-12, 6, -15);
     } else {
-      controller.update(dt);
+      controller.update(ctrlDt);
       interactions.update(controller.pos, controller.mode, controller.modalOpen);
       talismans.update(controller.pos, controller.mode === 'walk' && !controller.modalOpen, elapsed);
       hud.update(dt, camera);

@@ -337,6 +337,7 @@ export class ArrivalCutscene {
       metalness: 0.44,
     });
     this.car.rotation.order = 'YXZ';
+    this.car.userData.dynamic = true;
     this.wheelAssemblies = this.car.userData.wheelAssemblies || [];
     this.lightMats = this.car.userData.lightMats || null;
     if (this.lightMats) {
@@ -393,6 +394,9 @@ export class ArrivalCutscene {
       const rw = new THREE.Mesh(wingGeo, crowMat);
       rw.position.set(0.25, 0, 0);
       bird.add(rw);
+      bird.traverse((bn) => {
+        bn.userData.dynamic = true;
+      });
       this.group.add(bird);
       this.crows.push({
         group: bird,

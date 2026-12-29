@@ -310,15 +310,12 @@ def build_from_colony_house(
             (0.036, 0.0),
             (0.036, 0.06),
             (0.022, 0.10),
-            (0.040, 0.22),
-            (0.042, 0.30),
+            (0.042, 0.26),
             (0.020, 0.48),
-            (0.028, 0.56),
-            (0.020, 0.62),
             (0.034, 0.67),
             (0.034, h),
         ]
-        mb.lathe(prof, 10, cx, y_bot, cz, mat, uv=1.0, smooth=True)
+        mb.lathe(prof, 6, cx, y_bot, cz, mat, uv=1.0, smooth=True)
 
     def add_balustrade_span(mb, x0, z0, x1, z1, y_bot, h=0.78, spacing=0.25):
         """Profiled bottom rail, top handrail, and turned balusters between two points."""
@@ -337,7 +334,7 @@ def build_from_colony_house(
                 bx = -length * 0.5 + (i / count) * length
                 add_baluster(mb, bx, 0.14, 0.0, h=h - 0.16, mat="Mat_ColonyTrim")
 
-    def add_iron_railing_span(mb, x0, z0, x1, z1, y_bot, h=0.88, spacing=0.22):
+    def add_iron_railing_span(mb, x0, z0, x1, z1, y_bot, h=0.88, spacing=0.32):
         """Ornate wrought-iron balustrade with picket finials & horizontal rails."""
         dx, dz = x1 - x0, z1 - z0
         length = math.hypot(dx, dz)
@@ -352,9 +349,9 @@ def build_from_colony_house(
             count = max(2, int(length / spacing))
             for i in range(1, count):
                 px = -length * 0.5 + (i / count) * length
-                mb.cyl(0.012, 0.012, h - 0.06, 6, px, (h + 0.04) * 0.5, 0.0, "Mat_ColonyWroughtIron")
+                mb.cyl(0.012, 0.012, h - 0.06, 5, px, (h + 0.04) * 0.5, 0.0, "Mat_ColonyWroughtIron")
                 if i % 2 == 0:
-                    mb.cyl(0.022, 0.002, 0.09, 6, px, h + 0.05, 0.0, "Mat_ColonyWroughtIron")
+                    mb.cyl(0.022, 0.002, 0.09, 4, px, h + 0.05, 0.0, "Mat_ColonyWroughtIron")
 
     def add_louvered_window(cx, floor_y, cz, win_w, win_h, axis='z', sill_h=0.96, wall_coord=0.0, with_shutters=True):
         """Recessed double-hung Victorian sash window with molded sill, drip hood, muntins & 3D louvered shutters."""
@@ -441,14 +438,15 @@ def build_from_colony_house(
             mb.cyl(0.03, 0.08, 0.05, 6, 0.0, -0.13, 0.04, "Mat_ColonyWroughtIron", smooth=False)
             mb.sphere(0.022, 8, 6, 0.0, 0.15, 0.04, "Mat_ColonyWroughtIron")
 
-    def add_organic_ivy(mb, stem_pts, leaves_per_seg=18, leaf_size=0.22):
-        """Organic woody climbing vine with dense varied-angle leaf clusters."""
-        mb.pipe(stem_pts, 0.024, 6, "Mat_ColonyVineWood", smooth=True)
+    def add_organic_ivy(mb, stem_pts, leaves_per_seg=18, leaf_size=0.24):
+        """Organic woody climbing vine with varied-angle leaf clusters."""
+        mb.pipe(stem_pts, 0.024, 5, "Mat_ColonyVineWood", smooth=True)
+        n_leaves = max(8, leaves_per_seg // 2)
         for i in range(len(stem_pts) - 1):
             a = Vector(stem_pts[i])
             b = Vector(stem_pts[i + 1])
-            for k in range(leaves_per_seg):
-                t = (k + 0.5) / leaves_per_seg
+            for k in range(n_leaves):
+                t = (k + 0.5) / n_leaves
                 p = a.lerp(b, t)
                 ang = (i * 7 + k * 2.39996)
                 ox = math.cos(ang) * 0.16
@@ -1125,12 +1123,13 @@ def build_from_colony_house(
     mb_props.box(0.05, 0.88, 0.62, -1.52, FLOOR1_Y + 1.55, 5.2, "Mat_ColonyBrass", bevel=0.01)
     mb_props.box(0.06, 0.76, 0.50, -1.53, FLOOR1_Y + 1.55, 5.2, "Mat_ColonyMirror")
 
-    # Wainscoting & Blue Damask Wallpaper Accents
+    # Wainscoting & Blue Damask Wallpaper Accents (strictly between North back windows — zero overlap!)
     mb_int.box(W - 0.4, 0.92, 0.05, 0.0, FLOOR1_Y + 0.46, -6.62, "Mat_ColonyRawTimber")
     mb_int.box(0.05, 0.92, D - 0.4, -10.82, FLOOR1_Y + 0.46, 0.0, "Mat_ColonyRawTimber")
     mb_int.box(0.05, 0.92, D - 0.4, 10.82, FLOOR1_Y + 0.46, 0.0, "Mat_ColonyRawTimber")
-    mb_int.box(3.4, 2.4, 0.04, 2.6, FLOOR1_Y + 2.15, -6.58, "Mat_ColonyBlueDamask", uv=0.5)
-    mb_int.box(2.6, 2.4, 0.04, 7.6, FLOOR1_Y + 2.15, -6.58, "Mat_ColonyBlueDamask", uv=0.5)
+    mb_int.box(4.6, 2.4, 0.04, -3.25, FLOOR1_Y + 2.15, -6.58, "Mat_ColonyBlueDamask", uv=0.5)
+    mb_int.box(2.6, 2.4, 0.04, 4.35, FLOOR1_Y + 2.15, -6.58, "Mat_ColonyBlueDamask", uv=0.5)
+    mb_int.box(1.7, 2.4, 0.04, 9.55, FLOOR1_Y + 2.15, -6.58, "Mat_ColonyBlueDamask", uv=0.5)
 
     # Grand Curved Parlor Archways + Turned Fluted Columns + Tiffany Pendant Shades
     for ax in (1.8, -1.6):
@@ -1280,10 +1279,10 @@ def build_from_colony_house(
     add_armchair(6.6, FLOOR1_Y, -2.5, 0.05, "Mat_ColonyVelvetBlue")
     add_bookshelf(2.5, FLOOR1_Y, 6.38, math.pi, 1.6)
 
-    # Upright Piano & Grandfather Clock
-    mb_props.box(1.55, 1.28, 0.62, 1.6, FLOOR1_Y + 0.64, -6.15, "Mat_ColonyDarkWood", bevel=0.02)
-    mb_props.box(1.48, 0.08, 0.28, 1.6, FLOOR1_Y + 0.74, -5.76, "Mat_ColonyCeramic")
-    mb_props.box(0.95, 0.48, 0.36, 1.6, FLOOR1_Y + 0.24, -5.15, "Mat_ColonyRawTimber", bevel=0.015)
+    # Upright Piano (placed on solid back pier between windows) & Grandfather Clock
+    mb_props.box(1.55, 1.28, 0.62, 4.35, FLOOR1_Y + 0.64, -6.15, "Mat_ColonyDarkWood", bevel=0.02)
+    mb_props.box(1.48, 0.08, 0.28, 4.35, FLOOR1_Y + 0.74, -5.76, "Mat_ColonyCeramic")
+    mb_props.box(0.95, 0.48, 0.36, 4.35, FLOOR1_Y + 0.24, -5.15, "Mat_ColonyRawTimber", bevel=0.015)
     mb_props.box(0.56, 2.28, 0.42, -1.2, FLOOR1_Y + 1.14, -6.25, "Mat_ColonyDarkWood", bevel=0.02)
     mb_props.box(0.36, 0.36, 0.05, -1.2, FLOOR1_Y + 1.88, -6.02, "Mat_ColonyCeramic")
     mb_props.box(0.05, 0.58, 0.05, -1.2, FLOOR1_Y + 1.15, -6.02, "Mat_ColonyBrass")
@@ -1411,7 +1410,9 @@ def build_from_colony_house(
         mb_int.box(0.14, 3.68, 0.14, rx, FLOOR3_Y + 1.78, -5.32, "Mat_ColonyRawTimber", rot=(0.27, 0.0, 0.0))
         mb_int.box(0.14, 3.68, 0.14, rx, FLOOR3_Y + 1.78, -0.48, "Mat_ColonyRawTimber", rot=(-0.27, 0.0, 0.0))
     for ly in np.arange(0.35, 2.95, 0.24):
-        mb_int.box(6.6, 0.05, 0.025, 6.2, FLOOR3_Y + ly, -5.66, "Mat_ColonyRawTimber")
+        # Split North lath strips cleanly outside the North dormer window (x=4.9..7.1)
+        mb_int.box(1.75, 0.05, 0.025, 3.85, FLOOR3_Y + ly, -5.66, "Mat_ColonyRawTimber")
+        mb_int.box(2.20, 0.05, 0.025, 8.35, FLOOR3_Y + ly, -5.66, "Mat_ColonyRawTimber")
         mb_int.box(6.6, 0.05, 0.025, 6.2, FLOOR3_Y + ly, -0.14, "Mat_ColonyRawTimber")
     for sz in (-5.2, -4.55, -3.9, -1.9, -1.25, -0.6):
         mb_int.box(0.12, 3.55, 0.11, 9.62, FLOOR3_Y + 1.78, sz, "Mat_ColonyRawTimber")

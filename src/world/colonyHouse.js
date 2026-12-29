@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const SHARED_GLTF_LOADER = new GLTFLoader();
 
@@ -53,6 +54,7 @@ export function buildColonyHouse(lm, baseY, _textures) {
   root.add(interiorDynamicGroup);
 
   const interiorPropsGroup = new THREE.Group();
+  interiorPropsGroup.name = 'Colony_Interior_Props';
   interiorPropsGroup.userData.dynamic = true;
   root.add(interiorPropsGroup);
 
@@ -62,12 +64,14 @@ export function buildColonyHouse(lm, baseY, _textures) {
   const curtainF2Mat = new THREE.MeshStandardMaterial({ color: 0x3f5363, roughness: 0.92, side: THREE.DoubleSide });
   const curtainF3Mat = new THREE.MeshStandardMaterial({ color: 0x8f5d5c, roughness: 0.92, side: THREE.DoubleSide });
 
-  const addCurtainBox = (w, h, d, x, y, z, mat, parent = interiorDynamicGroup) => {
+  const addCurtainBox = (w, h, d, x, y, z, mat, parent = interiorPropsGroup) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     m.position.set(x, y, z);
     m.castShadow = false;
     m.receiveShadow = true;
-    m.userData.dynamic = true;
+    if (parent !== interiorPropsGroup && parent !== interiorDynamicGroup) {
+      m.userData.dynamic = true;
+    }
     parent.add(m);
     return m;
   };
@@ -84,6 +88,7 @@ export function buildColonyHouse(lm, baseY, _textures) {
     if (opts.minY !== undefined) c.minY = baseY + opts.minY;
     if (opts.maxY !== undefined) c.maxY = baseY + opts.maxY;
     if (opts.surfTopY !== undefined) c.surfTopY = baseY + opts.surfTopY;
+    if (opts.carOnly) c.carOnly = true;
     colliders.push(c);
   };
 
@@ -187,24 +192,43 @@ export function buildColonyHouse(lm, baseY, _textures) {
     rightPivot.userData.dynamic = true;
 
     const panelW = halfW + 0.02;
+    const makeMergedDrape = (isAxisZ, signXDir) => {
+      const parts = [];
+      const addPartGeo = (w, h, d, ox, oy, oz) => {
+        const g = new THREE.BoxGeometry(w, h, d);
+        g.translate(ox, oy, oz);
+        parts.push(g);
+      };
+      if (isAxisZ) {
+        addPartGeo(panelW, drapeH, 0.026, signXDir * panelW * 0.5, 0, 0);
+        for (const f of [0.25, 0.55, 0.82]) {
+          addPartGeo(0.04, drapeH - 0.04, 0.016, signXDir * panelW * f, 0, inwardSign * 0.018);
+        }
+      } else {
+        addPartGeo(0.026, drapeH, panelW, 0, 0, signXDir * panelW * 0.5);
+        for (const f of [0.25, 0.55, 0.82]) {
+          addPartGeo(0.016, drapeH - 0.04, 0.04, inwardSign * 0.018, 0, signXDir * panelW * f);
+        }
+      }
+      const merged = mergeGeometries(parts, false);
+      for (const p of parts) p.dispose();
+      const mesh = new THREE.Mesh(merged, curtainMat);
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      mesh.userData.dynamic = true;
+      return mesh;
+    };
+
     if (axis === 'z') {
       leftPivot.position.set(cx - halfW, drapeMidY, cz + inwardSign * leftOffset);
       rightPivot.position.set(cx + halfW, drapeMidY, cz + inwardSign * rightOffset);
-      addCurtainBox(panelW, drapeH, 0.026, panelW * 0.5, 0, 0, curtainMat, leftPivot);
-      addCurtainBox(panelW, drapeH, 0.026, -panelW * 0.5, 0, 0, curtainMat, rightPivot);
-      for (const f of [0.25, 0.55, 0.82]) {
-        addCurtainBox(0.04, drapeH - 0.04, 0.016, panelW * f, 0, inwardSign * 0.018, curtainMat, leftPivot);
-        addCurtainBox(0.04, drapeH - 0.04, 0.016, -panelW * f, 0, inwardSign * 0.018, curtainMat, rightPivot);
-      }
+      leftPivot.add(makeMergedDrape(true, 1));
+      rightPivot.add(makeMergedDrape(true, -1));
     } else {
       leftPivot.position.set(cx + inwardSign * leftOffset, drapeMidY, cz - halfW);
       rightPivot.position.set(cx + inwardSign * rightOffset, drapeMidY, cz + halfW);
-      addCurtainBox(0.026, drapeH, panelW, 0, 0, panelW * 0.5, curtainMat, leftPivot);
-      addCurtainBox(0.026, drapeH, panelW, 0, 0, -panelW * 0.5, curtainMat, rightPivot);
-      for (const f of [0.25, 0.55, 0.82]) {
-        addCurtainBox(0.016, drapeH - 0.04, 0.04, inwardSign * 0.018, 0, panelW * f, curtainMat, leftPivot);
-        addCurtainBox(0.016, drapeH - 0.04, 0.04, inwardSign * 0.018, 0, -panelW * f, curtainMat, rightPivot);
-      }
+      leftPivot.add(makeMergedDrape(false, 1));
+      rightPivot.add(makeMergedDrape(false, -1));
     }
     interiorDynamicGroup.add(leftPivot);
     interiorDynamicGroup.add(rightPivot);
@@ -216,8 +240,8 @@ export function buildColonyHouse(lm, baseY, _textures) {
     const curtainObj = {
       id: `colony_curtain_${curtainCounter}`,
       label,
-      isOpen: false,
-      openAmount: 0,
+      isOpen: true,
+      openAmount: 1,
       worldPos: new THREE.Vector3(wp.x, baseY + floorY + 1.5, wp.z),
       chime: false,
       toggle() {
@@ -239,6 +263,14 @@ export function buildColonyHouse(lm, baseY, _textures) {
         }
       },
     };
+    // Initialize curtains parted open so they never overlap windowpanes until closed
+    if (axis === 'z') {
+      leftPivot.scale.x = 0.18;
+      rightPivot.scale.x = 0.18;
+    } else {
+      leftPivot.scale.z = 0.18;
+      rightPivot.scale.z = 0.18;
+    }
     doors.push(curtainObj);
     animatedCurtains.push(curtainObj);
     return curtainObj;
@@ -427,6 +459,16 @@ export function buildColonyHouse(lm, baseY, _textures) {
   }
   addLocalCollider(10.1, -0.6, 0.38, 1.42, B_COL);
   addLocalCollider(-10.1, 1.8, 0.36, 0.86, B_COL);
+
+  // Ground/Foundation & Exterior Skirt Colliders (prevents vehicles clipping porch/walls/bay from ground!)
+  const CAR_SKIRT_COL = { minY: -1.6, maxY: FLOOR1_Y + 0.15 };
+  addLocalCollider(-8.4, 6.8, 2.8, 0.35, CAR_SKIRT_COL);
+  addLocalCollider(3.6, 8.75, 9.5, 2.05, CAR_SKIRT_COL);
+  addLocalCollider(11.95, 2.3, 1.25, 4.5, CAR_SKIRT_COL);
+  addLocalCollider(-8.6, 7.6, 1.85, 0.85, CAR_SKIRT_COL);
+  addLocalCollider(-5.25, 11.4, 0.25, 1.1, { minY: -1.6, maxY: FLOOR1_Y + 0.9 });
+  addLocalCollider(-1.55, 11.4, 0.25, 1.1, { minY: -1.6, maxY: FLOOR1_Y + 0.9 });
+  addLocalCollider(-3.4, 11.4, 1.85, 1.15, { minY: -1.6, maxY: FLOOR1_Y + 0.9, carOnly: true });
 
   // Porch & F2 Terrace Railings + Porch Furnishings
   addLocalCollider(5.75, 10.45, 7.15, 0.18, F1_COL);
@@ -728,7 +770,7 @@ export function buildColonyHouse(lm, baseY, _textures) {
   addLocalCollider(9.5, -6.38, 0.84, 0.26, F1_COL);
   addLocalCollider(6.6, -2.5, 0.48, 0.48, F1_COL);
   addLocalCollider(2.5, 6.38, 0.84, 0.26, F1_COL);
-  addLocalCollider(1.6, -5.95, 0.82, 0.55, F1_COL);
+  addLocalCollider(4.35, -5.95, 0.82, 0.55, F1_COL);
   addLocalCollider(-1.2, -6.25, 0.34, 0.26, F1_COL);
   addLocalCollider(-7.8, -1.2, 1.12, 2.68, { ...F1_COL, surfTopY: FLOOR1_Y + 0.84 });
 

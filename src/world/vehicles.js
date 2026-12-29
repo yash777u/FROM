@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { LANDMARKS } from '../data/townLayout.js';
 import { getTerrainHeight, distanceToNearestRoad } from './terrain.js';
 import { applyFromWorldLoop, triggerFromLoopEffect } from './fromLoop.js';
 import { batchStaticGroup } from './geometryBatcher.js';
@@ -19,7 +20,6 @@ export function preloadVehicleKit() {
         .then((gltf) => {
             const nodes = {};
             gltf.scene.traverse((obj) => {
-                obj.userData.dynamic = true;
                 if (obj.isMesh) {
                     obj.castShadow = true;
                     obj.receiveShadow = true;
@@ -86,19 +86,29 @@ function instantiateGlbVehicle(kind, options = {}) {
         return pm;
     };
 
+    const isStaticOnly = Boolean(options.staticOnly);
+    const isStaticExceptDoors = Boolean(options.staticExceptDoors);
+    const isChassisDynamic = !isStaticOnly && !isStaticExceptDoors;
+    const isDoorDynamic = !isStaticOnly;
+
     const doorPivots = {};
     const doorMap = isTruck
         ? { FL: ['fl', 1], FR: ['fr', -1] }
         : { FL: ['fl', 1], FR: ['fr', -1], RL: ['rl', 1], RR: ['rr', -1] };
 
     bodyClone.traverse((node) => {
-        node.userData.dynamic = true;
         if (node.name.includes('_SteerWheel')) {
             car.userData.steeringWheel = node;
+            if (isChassisDynamic) node.userData.dynamic = true;
         }
         for (const [suffix, [key, sx]] of Object.entries(doorMap)) {
             if (node.name.endsWith(`_Door${suffix}`)) {
                 doorPivots[key] = { pivot: node, sx, openAmount: 0, targetOpen: 0 };
+                if (isDoorDynamic) {
+                    node.traverse((dn) => {
+                        dn.userData.dynamic = true;
+                    });
+                }
             }
         }
         if (!node.isMesh) return;
@@ -131,10 +141,18 @@ function instantiateGlbVehicle(kind, options = {}) {
         }
     });
 
+    // Batch all non-door rigid body/trim/seat/glass sub-meshes inside bodyClone into ~8 material meshes!
+    batchStaticGroup(bodyClone);
+    if (isChassisDynamic) {
+        bodyClone.traverse((n) => {
+            n.userData.dynamic = true;
+        });
+    }
+
     // Separate sprung chassisGroup from unsprung wheels so suspension pitch/roll/heave moves body above planted tires!
     const chassisGroup = new THREE.Group();
     chassisGroup.name = 'ChassisSprung';
-    chassisGroup.userData.dynamic = true;
+    if (isChassisDynamic) chassisGroup.userData.dynamic = true;
     chassisGroup.add(bodyClone);
     car.add(chassisGroup);
     car.userData.chassisGroup = chassisGroup;
@@ -156,18 +174,18 @@ function instantiateGlbVehicle(kind, options = {}) {
             steerPivot.userData.restY = wheelY;
             steerPivot.userData.localX = sx * halfTrack;
             steerPivot.userData.localZ = wz;
-            steerPivot.userData.dynamic = true;
+            if (isChassisDynamic) steerPivot.userData.dynamic = true;
 
             const spinGroup = new THREE.Group();
             spinGroup.userData.isWheel = true;
             spinGroup.userData.wheelRadius = wheelY;
             spinGroup.userData.isFront = isFront;
-            spinGroup.userData.dynamic = true;
+            if (isChassisDynamic) spinGroup.userData.dynamic = true;
 
             const wMesh = wheelSrc.clone(true);
             if (sx < 0) wMesh.rotation.y = Math.PI;
             wMesh.traverse((n) => {
-                n.userData.dynamic = true;
+                if (isChassisDynamic) n.userData.dynamic = true;
                 if (n.isMesh) {
                     n.castShadow = true;
                     n.receiveShadow = true;
@@ -891,6 +909,326 @@ export function buildVintagePickupTruck(options = {}, sharedMats = null) {
 }
 
 /**
+ * Procedural high-contrast "T.R.O.Y. AMBULANCE 45" livery decal texture for Ambulance #45.
+ */
+function createAmbulanceLiveryTexture() {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+
+    ctx.fillStyle = '#ece9df';
+    ctx.fillRect(0, 0, 512, 256);
+
+    // Racing Navy & Emergency Red stripes
+    ctx.fillStyle = '#18375c';
+    ctx.fillRect(0, 140, 512, 34);
+    ctx.fillStyle = '#b91f1a';
+    ctx.fillRect(0, 128, 512, 12);
+
+    // Bold Red Cross Emblem
+    ctx.fillStyle = '#c4211b';
+    ctx.fillRect(42, 48, 22, 62);
+    ctx.fillRect(22, 68, 62, 22);
+
+    // Sharp lettering
+    ctx.fillStyle = '#18375c';
+    ctx.font = 'bold 34px sans-serif';
+    ctx.fillText('T.R.O.Y. AMBULANCE', 112, 68);
+    ctx.fillStyle = '#b91f1a';
+    ctx.font = 'bold 40px sans-serif';
+    ctx.fillText('RESCUE UNIT  #45', 112, 114);
+
+    // Subtle Nova Scotia weathering/dust
+    ctx.fillStyle = 'rgba(72, 64, 52, 0.10)';
+    ctx.fillRect(0, 220, 512, 36);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+}
+
+/**
+ * Builds the high-detail, fully enterable & drivable Type-I "T.R.O.Y. AMBULANCE #45"
+ * with opening cab + rear patient doors, interior gurney stretcher, dashboard gauges,
+ * steering wheel, working headlights/taillights, and flashing emergency roof strobes.
+ */
+export function buildAmbulance45(options = {}, sharedMats = null) {
+    const mats = sharedMats || createSharedVehicleMaterials();
+    const amb = new THREE.Group();
+    amb.name = options.name || 'clinic_ambulance_45';
+
+    const bodyWhiteMat = new THREE.MeshStandardMaterial({ color: 0xebe8df, roughness: 0.36, metalness: 0.14 });
+    const stripeNavyMat = new THREE.MeshStandardMaterial({ color: 0x18375c, roughness: 0.42, metalness: 0.18 });
+    const rescueRedMat = new THREE.MeshStandardMaterial({ color: 0xc2221c, roughness: 0.38, metalness: 0.16 });
+    const sheetMat = new THREE.MeshStandardMaterial({ color: 0xf4f2ec, roughness: 0.85 });
+    const liveryMat = new THREE.MeshStandardMaterial({
+        map: createAmbulanceLiveryTexture(),
+        roughness: 0.40,
+        metalness: 0.12,
+    });
+
+    const ambHeadlightMat = mats.headlightMat.clone();
+    const ambTailLightMat = mats.tailLightMat.clone();
+    const ambReverseMat = new THREE.MeshStandardMaterial({ color: 0xd0d6da, roughness: 0.25 });
+    const ambDomeMat = new THREE.MeshStandardMaterial({
+        color: 0xffefd2,
+        emissive: 0xffb858,
+        emissiveIntensity: 0.0,
+        roughness: 0.3,
+    });
+    const ambDashMat = mats.dashGaugeMat.clone();
+    ambDashMat.emissive = new THREE.Color(0x52c48c);
+    ambDashMat.emissiveMap = ambDashMat.map;
+    ambDashMat.emissiveIntensity = 0.0;
+
+    const strobeRedMat = new THREE.MeshStandardMaterial({
+        color: 0xcc1f1a,
+        emissive: 0xff281e,
+        emissiveIntensity: 0.0,
+        roughness: 0.2,
+    });
+    const strobeAmberMat = new THREE.MeshStandardMaterial({
+        color: 0xd87412,
+        emissive: 0xff9a18,
+        emissiveIntensity: 0.0,
+        roughness: 0.2,
+    });
+
+    amb.userData.lightMats = {
+        headlightMat: ambHeadlightMat,
+        tailLightMat: ambTailLightMat,
+        reverseLightMat: ambReverseMat,
+        domeMat: ambDomeMat,
+        dashMat: ambDashMat,
+        strobeRedMat,
+        strobeAmberMat,
+        lightsOn: false,
+    };
+
+    const chassisGroup = new THREE.Group();
+    chassisGroup.name = 'ChassisSprung';
+    chassisGroup.userData.dynamic = true;
+    amb.add(chassisGroup);
+    amb.userData.chassisGroup = chassisGroup;
+
+    const CAB_FLOOR_Y = 0.72;
+    const doorPivots = {};
+
+    // Chassis steel rails & diamond-plate rear bumper step + front chrome bumper
+    addPart(chassisGroup, 1.62, 0.22, 5.55, 0, 0.48, 0.22, mats.blackTrimMat);
+    addPart(chassisGroup, 2.28, 0.20, 0.26, 0, 0.48, -2.52, mats.chromeMat);
+    addPart(chassisGroup, 2.12, 0.22, 0.20, 0, 0.50, 3.30, mats.chromeMat);
+    addPart(chassisGroup, 0.34, 0.16, 0.04, 0, 0.50, 3.41, mats.plateMat, false, false);
+
+    // Front cab engine hood, wheel-arch fenders & contoured nose
+    addPart(chassisGroup, 2.04, 0.68, 1.18, 0, 0.96, 2.66, bodyWhiteMat);
+    addPart(chassisGroup, 1.48, 0.10, 1.12, 0, 1.32, 2.60, bodyWhiteMat);
+    addPart(chassisGroup, 1.54, 0.38, 0.08, 0, 0.94, 3.24, mats.grilleDarkMat);
+    for (const gy of [0.84, 0.94, 1.04]) {
+        addPart(chassisGroup, 1.48, 0.03, 0.09, 0, gy, 3.25, mats.chromeMat, false, false);
+    }
+    for (const sx of [-1, 1]) {
+        addPart(chassisGroup, 0.24, 0.15, 0.08, sx * 0.84, 0.94, 3.24, ambHeadlightMat, false, false);
+        addPart(chassisGroup, 0.20, 0.09, 0.08, sx * 0.84, 0.78, 3.24, mats.amberMat, false, false);
+        // Side fender wheel flares
+        addPart(chassisGroup, 0.10, 0.16, 0.92, sx * 1.05, 0.88, 2.15, mats.blackTrimMat);
+    }
+
+    // Hollow Cab + Windshield + Back Wall + Detailed Interior
+    addPart(chassisGroup, 1.98, 0.07, 1.34, 0, CAB_FLOOR_Y, 1.62, mats.carpetMat, false, true);
+    addPart(chassisGroup, 2.02, 0.12, 1.24, 0, 1.98, 1.68, bodyWhiteMat);
+    addPart(chassisGroup, 1.94, 0.03, 1.14, 0, 1.92, 1.68, mats.headlinerMat, false, false);
+    addPart(chassisGroup, 2.04, 1.18, 0.10, 0, 1.34, 1.00, bodyWhiteMat);
+
+    // Dashboard, illuminated gauge cluster, steering wheel & column
+    addPart(chassisGroup, 1.88, 0.36, 0.42, 0, 1.22, 2.08, mats.interiorMat, false, true);
+    addPart(chassisGroup, 1.90, 0.06, 0.44, 0, 1.40, 2.10, mats.blackTrimMat, false, true);
+    const gaugePanel = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.22), ambDashMat);
+    gaugePanel.position.set(0.42, 1.26, 1.875);
+    gaugePanel.rotation.y = Math.PI;
+    chassisGroup.add(gaugePanel);
+
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.36, 8), mats.blackTrimMat);
+    col.rotation.x = Math.PI * 0.38;
+    col.position.set(0.48, 1.32, 1.92);
+    chassisGroup.add(col);
+    const steer = new THREE.Group();
+    steer.position.set(0.48, 1.38, 1.78);
+    steer.rotation.x = 0.36;
+    steer.userData.dynamic = true;
+    amb.userData.steeringWheel = steer;
+    steer.add(new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.02, 8, 16), mats.blackTrimMat));
+    addPart(steer, 0.33, 0.03, 0.02, 0, 0, 0, mats.chromeMat, false, false);
+    chassisGroup.add(steer);
+
+    // Twin Cab Seats + Center Ambulance Radio Console
+    for (const sx of [-0.50, 0.50]) {
+        addPart(chassisGroup, 0.56, 0.18, 0.54, sx, CAB_FLOOR_Y + 0.16, 1.48, mats.seatMat, false, true);
+        const sBack = addPart(chassisGroup, 0.54, 0.60, 0.14, sx, CAB_FLOOR_Y + 0.52, 1.22, mats.seatMat, false, true);
+        sBack.rotation.x = -0.14;
+    }
+    addPart(chassisGroup, 0.34, 0.42, 0.62, 0, CAB_FLOOR_Y + 0.22, 1.56, mats.blackTrimMat, false, true);
+    addPart(chassisGroup, 0.22, 0.06, 0.025, 0, 1.78, 2.02, mats.blackTrimMat, false, false);
+    addPart(chassisGroup, 0.22, 0.025, 0.14, 0, 1.89, 1.66, ambDomeMat, false, false);
+
+    // Sloping Cab Windshield + A-Pillars + Wipers
+    const fWin = new THREE.Mesh(new THREE.PlaneGeometry(1.80, 0.64), mats.glassMat);
+    fWin.position.set(0, 1.66, 2.22);
+    fWin.rotation.x = -0.28;
+    chassisGroup.add(fWin);
+    for (const sx of [-1, 1]) {
+        const aPil = addPart(chassisGroup, 0.09, 0.66, 0.09, sx * 0.96, 1.66, 2.20, bodyWhiteMat);
+        aPil.rotation.x = -0.26;
+    }
+    for (const wx of [-0.38, 0.38]) {
+        addPart(chassisGroup, 0.44, 0.025, 0.03, wx, 1.38, 2.30, mats.chromeMat, false, false);
+    }
+
+    // Main Insulated Type-I Patient Module Box (Roof, Side Walls, Livery Panels, Interior Stretcher & Cabinet!)
+    // Floor & roof of patient module (-2.42 .. +1.00 = length 3.42m, width 2.28m)
+    addPart(chassisGroup, 2.28, 0.12, 3.44, 0, 0.72, -0.70, mats.carpetMat, true, true);
+    addPart(chassisGroup, 2.30, 0.14, 3.48, 0, 2.48, -0.70, bodyWhiteMat);
+    addPart(chassisGroup, 2.34, 0.08, 3.52, 0, 2.55, -0.70, mats.chromeMat);
+    addPart(chassisGroup, 2.28, 0.10, 3.44, 0, 1.24, -0.70, stripeNavyMat);
+    addPart(chassisGroup, 2.29, 0.06, 3.45, 0, 1.32, -0.70, rescueRedMat);
+
+    // Side & front module walls (hollow back opening for opening double rear doors!)
+    addPart(chassisGroup, 0.10, 1.72, 3.42, -1.09, 1.60, -0.70, bodyWhiteMat);
+    addPart(chassisGroup, 0.10, 1.72, 3.42, 1.09, 1.60, -0.70, bodyWhiteMat);
+    addPart(chassisGroup, 2.24, 1.72, 0.10, 0, 1.60, 0.98, bodyWhiteMat);
+    for (const sx of [-1.148, 1.148]) {
+        const panel = new THREE.Mesh(new THREE.PlaneGeometry(3.32, 1.64), liveryMat);
+        panel.position.set(sx, 1.60, -0.70);
+        panel.rotation.y = sx > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+        chassisGroup.add(panel);
+    }
+
+    // Patient Module Interior: Stretcher Gurney Cot + Medical Supply Cabinet + Bench!
+    addPart(chassisGroup, 0.68, 0.10, 1.98, -0.25, 1.24, -0.72, mats.chromeMat, false, true);
+    addPart(chassisGroup, 0.64, 0.14, 1.88, -0.25, 1.36, -0.72, sheetMat, false, true);
+    addPart(chassisGroup, 0.42, 0.09, 0.34, -0.25, 1.46, 0.02, sheetMat, false, false);
+    addPart(chassisGroup, 0.36, 1.48, 2.80, 0.84, 1.48, -0.68, bodyWhiteMat, false, true);
+    addPart(chassisGroup, 0.06, 0.28, 0.08, 0.65, 1.92, -0.68, rescueRedMat, false, false);
+    addPart(chassisGroup, 0.06, 0.08, 0.28, 0.65, 1.92, -0.68, rescueRedMat, false, false);
+
+    // Taillights & Reverse Lamps mounted cleanly on rear box corners
+    for (const sx of [-0.94, 0.94]) {
+        addPart(chassisGroup, 0.18, 0.24, 0.07, sx, 0.96, -2.43, ambTailLightMat, false, false);
+        addPart(chassisGroup, 0.16, 0.12, 0.07, sx, 0.78, -2.43, ambReverseMat, false, false);
+        addPart(chassisGroup, 0.22, 0.14, 0.09, sx, 2.38, -2.43, strobeRedMat, false, false);
+        addPart(chassisGroup, 0.20, 0.14, 0.12, sx, 2.48, 0.94, strobeAmberMat, false, false);
+    }
+
+    // Cab Roof Emergency AeroDynic Lightbar!
+    addPart(chassisGroup, 1.56, 0.16, 0.30, 0, 2.12, 1.66, mats.chromeMat);
+    addPart(chassisGroup, 0.56, 0.18, 0.26, 0, 2.13, 1.66, strobeRedMat);
+    addPart(chassisGroup, 0.42, 0.18, 0.26, -0.52, 2.13, 1.66, strobeAmberMat);
+    addPart(chassisGroup, 0.42, 0.18, 0.26, 0.52, 2.13, 1.66, strobeRedMat);
+
+    // Batch all 60+ rigid Ambulance body/livery/bumper/interior/rail boxes into ~12 material-grouped meshes!
+    batchStaticGroup(chassisGroup);
+    chassisGroup.traverse((n) => {
+        n.userData.dynamic = true;
+    });
+
+    // Hinged Front Cab Doors (fl, fr) + Mirrors + Double Hinged Rear Patient Doors (rl, rr)
+    for (const [key, sx] of [['fl', 1], ['fr', -1]]) {
+        const pivot = new THREE.Group();
+        pivot.position.set(sx * 1.00, 1.02, 2.14);
+        pivot.userData.dynamic = true;
+        const dLen = 1.06;
+        const midZ = -dLen * 0.5;
+        addPart(pivot, 0.07, 0.64, dLen - 0.04, 0, 0, midZ, bodyWhiteMat);
+        addPart(pivot, 0.075, 0.10, dLen - 0.04, sx * 0.005, 0.14, midZ, stripeNavyMat, false, false);
+        addPart(pivot, 0.04, 0.56, dLen - 0.10, -sx * 0.04, 0, midZ, mats.doorCardMat, false, false);
+        addPart(pivot, 0.04, 0.045, 0.14, sx * 0.045, 0.18, -dLen + 0.18, mats.chromeMat, false, false);
+        addPart(pivot, 0.05, 0.05, dLen - 0.08, -sx * 0.04, 0.88, midZ, bodyWhiteMat, false, false);
+        addPart(pivot, 0.05, 0.58, 0.05, -sx * 0.04, 0.60, -dLen + 0.05, bodyWhiteMat, false, false);
+        const sWin = new THREE.Mesh(new THREE.PlaneGeometry(dLen - 0.14, 0.54), mats.glassMat);
+        sWin.rotation.y = Math.PI * 0.5;
+        sWin.position.set(-sx * 0.04, 0.60, midZ);
+        pivot.add(sWin);
+        addPart(pivot, 0.22, 0.03, 0.03, sx * 0.12, 0.44, -0.2, mats.blackTrimMat, false, false);
+        addPart(pivot, 0.08, 0.22, 0.15, sx * 0.22, 0.44, -0.2, mats.blackTrimMat);
+        amb.add(pivot);
+        doorPivots[key] = { pivot, sx, openAmount: 0, targetOpen: 0 };
+    }
+
+    for (const [key, sx] of [['rl', 1], ['rr', -1]]) {
+        const pivot = new THREE.Group();
+        pivot.position.set(sx * 0.98, 1.60, -2.42);
+        pivot.userData.dynamic = true;
+        const leafW = 0.96;
+        const leafCx = -sx * (leafW * 0.5);
+        addPart(pivot, leafW - 0.02, 1.64, 0.08, leafCx, 0, 0, bodyWhiteMat);
+        addPart(pivot, leafW - 0.04, 0.10, 0.09, leafCx, -0.32, 0, stripeNavyMat, false, false);
+        addPart(pivot, leafW - 0.04, 0.06, 0.09, leafCx, -0.24, 0, rescueRedMat, false, false);
+        addPart(pivot, 0.36, 0.44, 0.095, leafCx, 0.34, 0, mats.glassMat, false, false);
+        addPart(pivot, 0.05, 0.16, 0.06, -sx * 0.82, 0.0, -0.05, mats.chromeMat, false, false);
+        amb.add(pivot);
+        doorPivots[key] = { pivot, sx: -sx, openAmount: 0, targetOpen: 0 };
+    }
+
+    // 4 Articulated Steerable & Spinning Heavy Ambulance Wheels
+    const wheelAssemblies = [];
+    for (const wz of [2.04, -1.68]) {
+        const isFront = wz > 0;
+        for (const sx of [-1, 1]) {
+            const steerPivot = new THREE.Group();
+            steerPivot.position.set(sx * 1.02, 0.42, wz);
+            steerPivot.userData.isSteerPivot = isFront;
+            steerPivot.userData.side = sx;
+            steerPivot.userData.restY = 0.42;
+            steerPivot.userData.localX = sx * 1.02;
+            steerPivot.userData.localZ = wz;
+            steerPivot.userData.dynamic = true;
+
+            const spinGroup = new THREE.Group();
+            spinGroup.userData.isWheel = true;
+            spinGroup.userData.wheelRadius = 0.42;
+            spinGroup.userData.isFront = isFront;
+            spinGroup.userData.dynamic = true;
+            addWheel(spinGroup, 0, 0, 0, 0.42, 0.28, mats, true);
+
+            steerPivot.add(spinGroup);
+            amb.add(steerPivot);
+            wheelAssemblies.push({ steerPivot, spinGroup, isFront, side: sx, restY: 0.42, localX: sx * 1.02, localZ: wz });
+        }
+    }
+    amb.userData.wheelAssemblies = wheelAssemblies;
+    amb.userData.vehicleDoorPivots = doorPivots;
+    amb.userData.seatDefs = [
+        {
+            id: 'driver',
+            label: 'Ambulance Driver',
+            doorKey: 'fl',
+            eyeLocal: new THREE.Vector3(0.50, 1.63, 1.48),
+            promptLocal: new THREE.Vector3(1.28, 1.15, 1.62),
+            exitLocal: new THREE.Vector3(1.86, 0.0, 1.62),
+        },
+        {
+            id: 'paramedic',
+            label: 'Ambulance Paramedic Seat',
+            doorKey: 'fr',
+            eyeLocal: new THREE.Vector3(-0.50, 1.63, 1.48),
+            promptLocal: new THREE.Vector3(-1.28, 1.15, 1.62),
+            exitLocal: new THREE.Vector3(-1.86, 0.0, 1.62),
+        },
+        {
+            id: 'patient_bay',
+            label: 'Ambulance Patient Bay',
+            doorKey: 'rr',
+            eyeLocal: new THREE.Vector3(0.25, 1.64, -0.82),
+            promptLocal: new THREE.Vector3(0.0, 1.25, -2.75),
+            exitLocal: new THREE.Vector3(0.0, 0.0, -3.25),
+        },
+    ];
+
+    return amb;
+}
+
+/**
  * Aligns a vehicle group to the underlying terrain slope (and road crown lift) across all 4 wheels
  * so tires sit flush on hillsides (e.g., Colony House driveway) and never sink halfway into the ground.
  */
@@ -1396,18 +1734,22 @@ export function registerEnterableVehicle(
         }
     };
 
-    // Full 8-point oriented car footprint collision test against ALL buildings, trees, rocks, poles, fences & other cars!
-    const carHalfW = Math.max(0.85, (driveOpts?.collider?.hx ?? halfTrack) - 0.08);
-    const carFrontL = frontZ + 0.55;
-    const carRearL = rearZ - 0.55;
+    // Full 12-point oriented car footprint collision test against ALL buildings, trees, rocks, poles, fences, Colony steps & other cars!
+    const carHalfW = Math.max(0.85, (driveOpts?.collider?.hx ?? halfTrack) - 0.06);
+    const carFrontL = frontZ + 0.58;
+    const carRearL = rearZ - 0.58;
     const carProbePts = [
         [-carHalfW, carFrontL],
-        [0, carFrontL + 0.08],
+        [0, carFrontL + 0.1],
         [carHalfW, carFrontL],
+        [-carHalfW, carFrontL * 0.45],
+        [carHalfW, carFrontL * 0.45],
         [-carHalfW, 0],
         [carHalfW, 0],
+        [-carHalfW, carRearL * 0.45],
+        [carHalfW, carRearL * 0.45],
         [-carHalfW, carRearL],
-        [0, carRearL - 0.08],
+        [0, carRearL - 0.1],
         [carHalfW, carRearL],
     ];
     const checkCarFootprint = (cx, cz, cy, cRotY, ctrl) => {
@@ -1420,8 +1762,9 @@ export function registerEnterableVehicle(
             const px = cx + lx * cosR + lz * sinR;
             const pz = cz - lx * sinR + lz * cosR;
             if (
-                ctrl._pointHitsCollider(px, pz, cy + 0.88, 0.24, ignore) ||
-                ctrl._pointHitsCollider(px, pz, cy + 1.45, 0.24, ignore)
+                ctrl._pointHitsCollider(px, pz, cy + 0.42, 0.24, ignore, true) ||
+                ctrl._pointHitsCollider(px, pz, cy + 0.92, 0.24, ignore, true) ||
+                ctrl._pointHitsCollider(px, pz, cy + 1.48, 0.24, ignore, true)
             ) {
                 return true;
             }
@@ -1961,6 +2304,8 @@ export function registerEnterableVehicle(
             lightMats.lightsOn = typeof force === 'boolean' ? force : !lightMats.lightsOn;
             lightMats.headlightMat.emissiveIntensity = lightMats.lightsOn ? 3.2 : 0.0;
             lightMats.tailLightMat.emissiveIntensity = lightMats.lightsOn ? 2.4 : 0.0;
+            if (lightMats.strobeRedMat) lightMats.strobeRedMat.emissiveIntensity = lightMats.lightsOn ? 2.6 : 0.0;
+            if (lightMats.strobeAmberMat) lightMats.strobeAmberMat.emissiveIntensity = lightMats.lightsOn ? 2.2 : 0.0;
             this.setInteriorGlow(true);
             return lightMats.lightsOn;
         },
@@ -2027,6 +2372,11 @@ export function registerEnterableVehicle(
 
     const update = (dt) => {
         const safeDt = Math.min(0.05, dt);
+        if (lightMats?.strobeRedMat && lightMats?.strobeAmberMat && lightMats.lightsOn && !driveState?.destroyed) {
+            const flash = Math.sin(performance.now() * 0.016) > 0;
+            lightMats.strobeRedMat.emissiveIntensity = flash ? 3.2 : 0.15;
+            lightMats.strobeAmberMat.emissiveIntensity = flash ? 0.15 : 2.8;
+        }
         for (const key of Object.keys(doorPivots)) {
             const d = doorPivots[key];
             if (doorTimers[key] > 0) {
@@ -2197,6 +2547,13 @@ export function buildTownVehicles() {
     const doors = [];
     const updaters = [];
 
+    const clinicLm = LANDMARKS.find((l) => l.id === 'clinic');
+    const cCos = clinicLm ? Math.cos(clinicLm.rotY || 0) : 1;
+    const cSin = clinicLm ? Math.sin(clinicLm.rotY || 0) : 0;
+    const ambX = clinicLm ? clinicLm.x + 14.5 * cCos + 11.8 * cSin : 99.6;
+    const ambZ = clinicLm ? clinicLm.z - 14.5 * cSin + 11.8 * cCos : -85.2;
+    const ambRot = (clinicLm?.rotY || -1.35) - 0.38;
+
     const VEHICLE_PLACEMENTS = [
         {
             id: 'vintage_blue_truck',
@@ -2222,17 +2579,31 @@ export function buildTownVehicles() {
             drivable: true,
             initialFuel: 85,
         },
+        {
+            id: 'clinic_ambulance_45',
+            type: 'ambulance',
+            color: 0xebe8df,
+            x: ambX,
+            z: ambZ,
+            rotY: ambRot,
+            hx: 1.18,
+            hz: 2.95,
+            drivable: true,
+            initialFuel: 92,
+        },
     ];
 
     for (const cfg of VEHICLE_PLACEMENTS) {
         const meshGroup =
-            cfg.type === 'truck'
-                ? buildVintagePickupTruck({ name: cfg.id, color: cfg.color }, sharedMats)
-                : buildSedan({ name: cfg.id, color: cfg.color }, sharedMats);
+            cfg.type === 'ambulance'
+                ? buildAmbulance45({ name: cfg.id }, sharedMats)
+                : cfg.type === 'truck'
+                  ? buildVintagePickupTruck({ name: cfg.id, color: cfg.color }, sharedMats)
+                  : buildSedan({ name: cfg.id, color: cfg.color }, sharedMats);
 
-        const halfTrack = cfg.type === 'truck' ? 0.94 : 0.88;
-        const frontZ = cfg.type === 'truck' ? 1.58 : 1.38;
-        const rearZ = cfg.type === 'truck' ? -1.52 : -1.36;
+        const halfTrack = cfg.type === 'ambulance' ? 1.02 : cfg.type === 'truck' ? 0.94 : 0.88;
+        const frontZ = cfg.type === 'ambulance' ? 2.04 : cfg.type === 'truck' ? 1.58 : 1.38;
+        const rearZ = cfg.type === 'ambulance' ? -1.68 : cfg.type === 'truck' ? -1.52 : -1.36;
 
         const groundY = alignVehicleToTerrain(
             meshGroup,

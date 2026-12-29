@@ -1056,7 +1056,10 @@ export class TownHUD {
       // Update Fixed Day/Night Survival Clock & Live Objective
       const clk = this.atmosphere?.getClockState?.();
       if (clk && this.clockChipEl) {
-        const clkText = `DAY ${clk.day} · ${clk.timeStr} · ${clk.phaseLabel}`;
+        const moonBadge = clk.isNight && clk.moonPhaseName
+          ? ` · ${clk.moonIcon || '🌙'} ${clk.moonPhaseName.toUpperCase()}`
+          : '';
+        const clkText = `DAY ${clk.day} · ${clk.timeStr} · ${clk.phaseLabel}${moonBadge}`;
         const clkColor = clk.isNight ? '#ff8b7e' : clk.isDusk ? '#ffd07a' : '#f0cf78';
         if (clkText !== this._lastText.clock) {
           this._lastText.clock = clkText;
@@ -1068,7 +1071,7 @@ export class TownHUD {
           if (this.mobileClockChipEl) this.mobileClockChipEl.style.color = clkColor;
         }
         if (this.mobileClockChipEl) {
-          const mClkText = `D${clk.day} ${clk.timeStr}`;
+          const mClkText = clk.isNight ? `D${clk.day} ${clk.timeStr} ${clk.moonIcon || ''}` : `D${clk.day} ${clk.timeStr}`;
           if (mClkText !== this._lastText.mobClock) {
             this._lastText.mobClock = mClkText;
             this.mobileClockChipEl.textContent = mClkText;

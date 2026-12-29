@@ -1648,7 +1648,7 @@ def export_glb(blend_path, glb_path, active_name, jpeg_quality=88):
     ob = bpy.data.objects.get(active_name)
     wm = bpy.context.window_manager
     kw = dict(filepath=glb_path, export_format='GLB', export_yup=True, export_materials='EXPORT',
-              export_texcoords=True, export_normals=True, export_image_format='AUTO',
+              export_texcoords=True, export_normals=True, export_image_format='WEBP',
               export_jpeg_quality=jpeg_quality)
     if wm.windows:
         win = wm.windows[0]

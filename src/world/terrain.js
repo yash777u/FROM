@@ -130,8 +130,8 @@ function rawTopographyHeight(x, z) {
 const LANDMARK_PADS = LANDMARKS.map((lm) => {
   const rotY = lm.rotY || 0;
   const isLake = lm.kind === 'forest_lake';
-  const extraW = lm.id === 'clinic' ? 6.5 : lm.id === 'barn' ? 8.5 : 3.2;
-  const extraD = lm.id === 'clinic' ? 6.5 : lm.id === 'colony_house' ? 5.2 : 3.6;
+  const extraW = lm.id === 'clinic' ? 8.0 : lm.id === 'barn' ? 9.5 : 4.8;
+  const extraD = lm.id === 'clinic' ? 8.2 : lm.id === 'colony_house' ? 7.2 : 5.2;
   const flatHX = isLake ? lm.padRadius * 0.55 : (lm.width || 8) * 0.5 + extraW;
   const flatHZ = isLake ? lm.padRadius * 0.55 : (lm.depth || 8) * 0.5 + extraD;
   const apron = isLake ? 10.0 : 8.5;
@@ -245,10 +245,19 @@ export function buildTerrain(textures, quality = 'high') {
     { xMin: -91.6, xMax: -82.4, zMin: 43.7, zMax: 58.3 },
     { xMin: -21.3, xMax: -8.7, zMin: 44.8, zMax: 51.2 },
     { xMin: -54.5, xMax: -33.5, zMin: -150.3, zMax: -137.7 },
-    { xMin: -128.5, xMax: -95.5, zMin: 152.5, zMax: 181.5 },
+    { xMin: -129.0, xMax: -95.0, zMin: 151.6, zMax: 181.8 },
   ];
   const obbCutouts = [
-    { cx: 108, cz: -102, hx: 13.5, hz: 8.5, cos: Math.cos(-1.35), sin: Math.sin(-1.35) },
+    { cx: 108, cz: -102, hx: 13.75, hz: 8.75, cos: Math.cos(-1.35), sin: Math.sin(-1.35) },
+    { cx: 32, cz: 86, hx: 6.9, hz: 4.8, cos: Math.cos(Math.PI), sin: Math.sin(Math.PI) },
+    { cx: -54, cz: 84, hx: 8.6, hz: 4.5, cos: Math.cos(Math.PI), sin: Math.sin(Math.PI) },
+    { cx: -51.9, cz: 91.1, hx: 6.2, hz: 2.3, cos: Math.cos(Math.PI), sin: Math.sin(Math.PI) },
+    { cx: 84, cz: 49, hx: 4.2, hz: 6.8, cos: Math.cos(-0.32), sin: Math.sin(-0.32) },
+    { cx: -64, cz: 48, hx: 5.7, hz: 5.9, cos: 1, sin: 0 },
+    { cx: -41, cz: 48, hx: 5.7, hz: 5.9, cos: 1, sin: 0 },
+    { cx: 24, cz: 47, hx: 5.7, hz: 5.9, cos: 1, sin: 0 },
+    { cx: -80, cz: 86, hx: 5.7, hz: 5.9, cos: -1, sin: 0 },
+    { cx: -26, cz: 86, hx: 5.7, hz: 5.9, cos: -1, sin: 0 },
   ];
   const insideCutoutVert = new Uint8Array(pos.count);
 

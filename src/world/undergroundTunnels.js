@@ -6,8 +6,8 @@ const TUNNEL_Y = -9.5; // Deep, clean level beneath the entire town (zero grass/
 
 export const HIDDEN_FOREST_PORTALS = [
   { id: 'portal_nw', label: 'NW Forest Cave Portal', x: -142, z: -98, tunnelX: -64, tunnelZ: 0 },
-  { id: 'portal_ne', label: 'NE Woods Cave Portal', x: 146, z: -124, tunnelX: 64, tunnelZ: 0 },
-  { id: 'portal_east', label: 'East Barn Woods Portal', x: 148, z: 36, tunnelX: 64, tunnelZ: 0 },
+  { id: 'portal_ne', label: 'NE Woods Cave Portal', x: 146, z: -124, tunnelX: 60, tunnelZ: -1.6 },
+  { id: 'portal_east', label: 'East Barn Woods Portal', x: 148, z: 36, tunnelX: 64, tunnelZ: 1.4 },
   { id: 'portal_south', label: 'South Forest Cave Portal', x: -24, z: 178, tunnelX: 0, tunnelZ: 64 },
 ];
 
@@ -124,14 +124,20 @@ export function buildUndergroundNetwork(scene, colliders, floorZones, doorsList)
   buildCorridor(-68, 0, -7, 0); // West corridor  -> NW Forest Portal
   buildCorridor(7, 0, 68, 0);   // East corridor  -> NE & East Forest Portals
 
-  // End cap walls for each corridor
+  // End cap walls + SOLID colliders for each corridor so nobody can walk into the void!
   addBox(5.2, H, 0.4, 0, TUNNEL_Y + H * 0.5, -68.2, wallMat);
   addBox(5.2, H, 0.4, 0, TUNNEL_Y + H * 0.5, 68.2, wallMat);
   addBox(0.4, H, 5.2, -68.2, TUNNEL_Y + H * 0.5, 0, wallMat);
   addBox(0.4, H, 5.2, 68.2, TUNNEL_Y + H * 0.5, 0, wallMat);
+  colliders.push(
+    { x: 0, z: -68.2, hx: 2.8, hz: 0.35, minY: TUNNEL_Y - 0.5, maxY: TUNNEL_Y + H },
+    { x: 0, z: 68.2, hx: 2.8, hz: 0.35, minY: TUNNEL_Y - 0.5, maxY: TUNNEL_Y + H },
+    { x: -68.2, z: 0, hx: 0.35, hz: 2.8, minY: TUNNEL_Y - 0.5, maxY: TUNNEL_Y + H },
+    { x: 68.2, z: 0, hx: 0.35, hz: 2.8, minY: TUNNEL_Y - 0.5, maxY: TUNNEL_Y + H }
+  );
 
   // Helper to safely teleport player between surface portals / Colony Basement / Underground Tunnels
-  const movePlayerTo = (ctrl, tx, ty, tz, yaw, msg) => {
+  const movePlayerTo = (ctrl, tx, ty, tz, yaw, msg, enteringCave = false) => {
     if (!ctrl) return;
     if (ctrl.seatedVehicle) ctrl.exitSeat();
     ctrl.pos.set(tx, ty + 1.65, tz);
@@ -139,6 +145,10 @@ export function buildUndergroundNetwork(scene, colliders, floorZones, doorsList)
     ctrl.velY = 0;
     ctrl.grounded = true;
     ctrl.yaw = yaw;
+    ctrl.pitch = 0.0;
+    if (enteringCave && !ctrl.flashlightOn) {
+      ctrl.toggleFlashlight(true);
+    }
     ctrl._syncCamera?.(0.016);
     triggerFromLoopEffect(msg);
   };
@@ -169,6 +179,15 @@ export function buildUndergroundNetwork(scene, colliders, floorZones, doorsList)
     );
     darkOpening.position.set(0, 1.2, 0.1);
     arch.add(darkOpening);
+    // Solid back slab + side-rock colliders so players can't walk flat through the cave arch
+    const backSlab = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.6, 0.7), rockMat);
+    backSlab.position.set(0, 1.3, -0.45);
+    arch.add(backSlab);
+    colliders.push(
+      { x: p.x - 1.45, z: p.z, hx: 0.75, hz: 0.9, minY: py - 0.5, maxY: py + 3.0 },
+      { x: p.x + 1.45, z: p.z, hx: 0.75, hz: 0.9, minY: py - 0.5, maxY: py + 3.0 },
+      { x: p.x, z: p.z - 0.55, hx: 1.6, hz: 0.4, minY: py - 0.5, maxY: py + 3.0 }
+    );
     root.add(arch);
 
     // Surface -> Underground interactive portal
@@ -179,12 +198,12 @@ export function buildUndergroundNetwork(scene, colliders, floorZones, doorsList)
         worldPos: new THREE.Vector3(p.x, py + 1.1, p.z),
         getPromptText: () => `Enter ${p.label} (Underground Tunnels)`,
         toggle: (ctrl) =>
-          movePlayerTo(ctrl, p.tunnelX, TUNNEL_Y, p.tunnelZ, 0, `Entered Underground Tunnels via ${p.label}`),
+          movePlayerTo(ctrl, p.tunnelX, TUNNEL_Y, p.tunnelZ, 0, `Entered Underground Tunnels via ${p.label}`, true),
       });
     }
   }
 
-  // Underground corridor exits back up to Forest Portals
+  // Underground corridor exits back up to ALL 4 Forest Portals + Monster Cave passage!
   if (Array.isArray(doorsList)) {
     doorsList.push(
       {
@@ -195,6 +214,16 @@ export function buildUndergroundNetwork(scene, colliders, floorZones, doorsList)
         toggle: (ctrl) => {
           const p = HIDDEN_FOREST_PORTALS[0];
           movePlayerTo(ctrl, p.x, getTerrainHeight(p.x, p.z), p.z + 2.5, 0, 'Emerged at NW Forest Portal');
+        },
+      },
+      {
+        isPortal: true,
+        label: 'NE Woods Exit',
+        worldPos: new THREE.Vector3(60.0, TUNNEL_Y + 1.2, -1.9),
+        getPromptText: () => 'Climb Out to NE Woods Cave Portal',
+        toggle: (ctrl) => {
+          const p = HIDDEN_FOREST_PORTALS[1];
+          movePlayerTo(ctrl, p.x, getTerrainHeight(p.x, p.z), p.z + 2.5, 0, 'Emerged at NE Woods Cave Portal');
         },
       },
       {
@@ -215,6 +244,25 @@ export function buildUndergroundNetwork(scene, colliders, floorZones, doorsList)
         toggle: (ctrl) => {
           const p = HIDDEN_FOREST_PORTALS[3];
           movePlayerTo(ctrl, p.x, getTerrainHeight(p.x, p.z), p.z - 2.5, Math.PI, 'Emerged at South Forest Portal');
+        },
+      },
+      {
+        isPortal: true,
+        label: 'Monster Cave Passage (From Tunnel)',
+        worldPos: new THREE.Vector3(0, TUNNEL_Y + 1.2, 61.5),
+        getPromptText: () => 'Climb Passage -> Monster Ritual Cave',
+        toggle: (ctrl) => {
+          const caveBaseY = getLandmarkBaseHeight('monster_cave');
+          movePlayerTo(ctrl, -112, caveBaseY - 3.8, 178.2, Math.PI, 'Entered Monster Ritual Cave from Tunnels', true);
+        },
+      },
+      {
+        isPortal: true,
+        label: 'Underground Tunnel Passage (From Cave)',
+        worldPos: new THREE.Vector3(-112, getLandmarkBaseHeight('monster_cave') - 2.6, 179.4),
+        getPromptText: () => 'Descend Passage -> Underground Tunnels',
+        toggle: (ctrl) => {
+          movePlayerTo(ctrl, 0, TUNNEL_Y, 63.0, Math.PI, 'Descended into Underground Tunnels from Monster Cave', true);
         },
       }
     );

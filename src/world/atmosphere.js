@@ -83,7 +83,7 @@ const PRESETS = {
 };
 
 function createSkyDome() {
-  const geo = new THREE.SphereGeometry(520, 28, 18);
+  const geo = new THREE.SphereGeometry(520, 32, 20);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -93,6 +93,11 @@ function createSkyDome() {
       uBottomColor: { value: PRESETS.day.skyBottom.clone() },
       uSunDir: { value: PRESETS.day.sunPos.clone().normalize() },
       uSunColor: { value: PRESETS.day.sunColor.clone() },
+      uTime: { value: 0 },
+      uNightFactor: { value: 0 },
+      uMoonIllum: { value: 0.5 },
+      uMoonPhase: { value: 0.5 },
+      uCloudOpacity: { value: 0.65 },
     },
     vertexShader: `
       varying vec3 vWorldDir;
@@ -108,16 +113,111 @@ function createSkyDome() {
       uniform vec3 uBottomColor;
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
+      uniform float uTime;
+      uniform float uNightFactor;
+      uniform float uMoonIllum;
+      uniform float uMoonPhase;
+      uniform float uCloudOpacity;
       varying vec3 vWorldDir;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+          f.y
+        );
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += a * noise2(p);
+          p *= 2.03;
+          a *= 0.5;
+        }
+        return v;
+      }
+
       void main() {
         vec3 d = normalize(vWorldDir);
         float h = d.y;
         vec3 col = h >= 0.0
-          ? mix(uHorizonColor, uTopColor, pow(clamp(h, 0.0, 1.0), 0.52))
+          ? mix(uHorizonColor, uTopColor, pow(clamp(h, 0.0, 1.0), 0.54))
           : mix(uHorizonColor, uBottomColor, pow(clamp(-h, 0.0, 1.0), 0.4));
-        float sunAmt = max(dot(d, normalize(uSunDir)), 0.0);
-        col += uSunColor * pow(sunAmt, 36.0) * 0.38;
-        col += uSunColor * pow(sunAmt, 6.0) * 0.11;
+
+        vec3 sunD = normalize(uSunDir);
+        float cosAng = dot(d, sunD);
+
+        float dayAmt = 1.0 - uNightFactor;
+        if (dayAmt > 0.01 && h > -0.05) {
+          float sunDisc = smoothstep(0.9985, 0.9994, cosAng);
+          float sunHalo = pow(max(cosAng, 0.0), 28.0) * 0.42 + pow(max(cosAng, 0.0), 5.0) * 0.14;
+          col += uSunColor * (sunHalo + sunDisc * 2.2) * dayAmt;
+        }
+
+        if (h > 0.02) {
+          vec2 cloudUv = d.xz / (h + 0.18) * 1.4 + vec2(uTime * 0.012, uTime * 0.005);
+          float c1 = fbm(cloudUv);
+          float c2 = fbm(cloudUv * 2.1 - vec2(uTime * 0.008, 0.0));
+          float cloudMask = smoothstep(0.46, 0.8, c1 * 0.7 + c2 * 0.35) * smoothstep(0.02, 0.24, h);
+          vec3 cloudCol = mix(uHorizonColor * 0.88, vec3(0.96, 0.95, 0.94), dayAmt * 0.75 + 0.1);
+          cloudCol += uSunColor * pow(max(cosAng, 0.0), 6.0) * 0.28 * dayAmt;
+          float cAlpha = cloudMask * mix(uCloudOpacity, 0.22 + uMoonIllum * 0.2, uNightFactor);
+          col = mix(col, cloudCol, clamp(cAlpha, 0.0, 0.82));
+        }
+
+        if (uNightFactor > 0.01 && h > 0.0) {
+          float skyVis = smoothstep(0.0, 0.22, h) * uNightFactor;
+          float moonWash = mix(1.0, 0.42, uMoonIllum);
+
+          vec3 mwAxis = normalize(vec3(0.55, 0.32, 0.77));
+          float bandDist = abs(dot(d, mwAxis));
+          float band = exp(-bandDist * bandDist * 18.0);
+          float mwNoise = fbm(d.xz * 4.5 + d.y * 3.0);
+          float mwCore = band * smoothstep(0.28, 0.85, mwNoise) * skyVis * moonWash;
+          col += vec3(0.18, 0.22, 0.34) * mwCore * 0.85 + vec3(0.12, 0.1, 0.18) * band * skyVis * moonWash * 0.22;
+
+          vec2 starUv = floor(vec2(atan(d.x, d.z) * 140.0, asin(clamp(d.y, -1.0, 1.0)) * 180.0));
+          float sHash = hash21(starUv);
+          if (sHash > 0.992) {
+            float twinkle = 0.72 + 0.28 * sin(uTime * 2.5 + sHash * 900.0);
+            float mag = smoothstep(0.992, 0.9998, sHash);
+            vec3 sTint = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.92, 0.78), fract(sHash * 137.0));
+            col += sTint * (0.4 + mag * 1.1) * twinkle * skyVis * moonWash;
+          }
+
+          float moonHalo = pow(max(cosAng, 0.0), 42.0) * (0.14 + uMoonIllum * 0.38) * skyVis;
+          col += vec3(0.72, 0.82, 0.98) * moonHalo;
+          if (cosAng > 0.9978) {
+            vec3 upRef = abs(sunD.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+            vec3 right = normalize(cross(upRef, sunD));
+            vec3 up = cross(sunD, right);
+            vec3 local = d - sunD;
+            float rx = dot(local, right) / 0.064;
+            float ry = dot(local, up) / 0.064;
+            float r2 = rx * rx + ry * ry;
+            if (r2 < 1.0) {
+              float rz = sqrt(max(0.0, 1.0 - r2));
+              float phaseAng = uMoonPhase * 6.2831853;
+              vec3 lightDir = vec3(sin(phaseAng), 0.08, -cos(phaseAng));
+              float lit = smoothstep(-0.08, 0.12, dot(vec3(rx, ry, rz), normalize(lightDir)));
+              float craters = 0.86 + 0.14 * fbm(vec2(rx, ry) * 5.0 + 3.1);
+              vec3 moonSurf = vec3(0.92, 0.94, 0.98) * craters;
+              col = mix(col, moonSurf, clamp(lit * skyVis, 0.0, 1.0));
+            }
+          }
+        }
+
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -126,6 +226,26 @@ function createSkyDome() {
   mesh.frustumCulled = false;
   mesh.userData.skipPbrEnhance = true;
   return mesh;
+}
+
+const MOON_PHASES = [
+  { name: 'New Moon', icon: '🌑', illum: 0.0 },
+  { name: 'Waxing Crescent', icon: '🌒', illum: 0.2 },
+  { name: 'First Quarter', icon: '🌓', illum: 0.5 },
+  { name: 'Waxing Gibbous', icon: '🌔', illum: 0.82 },
+  { name: 'Full Moon', icon: '🌕', illum: 1.0 },
+  { name: 'Waning Gibbous', icon: '🌖', illum: 0.82 },
+  { name: 'Last Quarter', icon: '🌗', illum: 0.5 },
+  { name: 'Waning Crescent', icon: '🌘', illum: 0.2 },
+];
+
+export function getMoonPhaseForDay(day = 1) {
+  const idx = ((Math.max(1, Math.floor(day)) - 1) % 8);
+  return {
+    ...MOON_PHASES[idx],
+    index: idx,
+    phase: idx / 8,
+  };
 }
 
 /**
@@ -623,6 +743,7 @@ export function createAtmosphere(
     const h = ((timeHours % 24) + 24) % 24;
     const isNight = currentMode === 'night';
     const isDusk = currentMode === 'dusk';
+    const moon = getMoonPhaseForDay(dayCount);
     return {
       day: dayCount,
       hours: h,
@@ -632,6 +753,10 @@ export function createAtmosphere(
       autoCycle,
       isNight,
       isDusk,
+      moonPhaseName: moon.name,
+      moonIcon: moon.icon,
+      moonIllumination: moon.illum,
+      moonPhase: moon.phase,
     };
   }
 
@@ -680,19 +805,31 @@ export function createAtmosphere(
     current.exposure += (target.exposure - current.exposure) * k;
     current.mistOpacity += ((target.mistOpacity ?? 0.3) - current.mistOpacity) * k;
 
-    fog.color.copy(current.fogColor);
-    fog.density = current.fogDensity;
+    // Lunar-phase darkness scaling: New Moon = eerie dark night, Full Moon = bright silver-blue night!
+    const moon = getMoonPhaseForDay(dayCount);
+    const nightWeight = currentMode === 'night' ? 1.0 : currentMode === 'dusk' ? 0.3 : 0.0;
+    const lunarLightMult = 1.0 - nightWeight + nightWeight * (0.38 + moon.illum * 1.05);
+    const lunarAmbientMult = 1.0 - nightWeight + nightWeight * (0.5 + moon.illum * 0.72);
+    const lunarFogShade = 1.0 - nightWeight + nightWeight * (0.48 + moon.illum * 0.85);
+
+    fog.color.copy(current.fogColor).multiplyScalar(lunarFogShade);
+    fog.density = current.fogDensity * (1.0 + nightWeight * (0.18 - moon.illum * 0.22));
 
     sky.position.copy(cameraPos);
-    sky.material.uniforms.uTopColor.value.copy(current.skyTop);
-    sky.material.uniforms.uHorizonColor.value.copy(current.fogColor);
-    sky.material.uniforms.uBottomColor.value.copy(current.skyBottom);
+    sky.material.uniforms.uTopColor.value.copy(current.skyTop).multiplyScalar(lunarFogShade);
+    sky.material.uniforms.uHorizonColor.value.copy(fog.color);
+    sky.material.uniforms.uBottomColor.value.copy(current.skyBottom).multiplyScalar(lunarFogShade);
     sky.material.uniforms.uSunDir.value.copy(current.sunPos).normalize();
     sky.material.uniforms.uSunColor.value.copy(current.sunColor);
+    sky.material.uniforms.uTime.value = elapsed;
+    sky.material.uniforms.uNightFactor.value = nightWeight;
+    sky.material.uniforms.uMoonIllum.value = moon.illum;
+    sky.material.uniforms.uMoonPhase.value = moon.phase;
+    sky.material.uniforms.uCloudOpacity.value = currentMode === 'sunny' ? 0.56 : currentMode === 'day' ? 0.74 : 0.58;
 
     if (scene.environment) {
       scene.environmentIntensity =
-        currentMode === 'night' ? 0.38 : currentMode === 'dusk' ? 0.56 : 0.72;
+        (currentMode === 'night' ? 0.38 : currentMode === 'dusk' ? 0.56 : 0.72) * lunarAmbientMult;
     }
 
     // Follow camera with texel-snapped directional shadow frustum
@@ -710,13 +847,13 @@ export function createAtmosphere(
     sun.target.position.set(focusX, 0, focusZ);
     sun.position.set(focusX + current.sunPos.x, current.sunPos.y, focusZ + current.sunPos.z);
     sun.color.copy(current.sunColor);
-    sun.intensity = current.sunIntensity;
+    sun.intensity = current.sunIntensity * lunarLightMult;
 
     hemi.color.copy(current.hemiSky);
     hemi.groundColor.copy(current.hemiGround);
-    hemi.intensity = current.hemiIntensity;
+    hemi.intensity = current.hemiIntensity * lunarAmbientMult;
 
-    renderer.toneMappingExposure = current.exposure;
+    renderer.toneMappingExposure = current.exposure * (1.0 - nightWeight * (0.06 - moon.illum * 0.09));
 
     // Warm Natural Window Emissive + Street Lamp Bulb, Fog-Cone & Road-Pool Brightness
     if (windowMat) windowMat.emissiveIntensity = current.windowEmissive;

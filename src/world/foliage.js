@@ -168,11 +168,11 @@ export function buildForestAndFoliage(quality = 'high') {
   group.name = 'FromForestAndFoliage';
 
   const rand = seededRand(90210);
-  const targetTrees = quality === 'low' ? 1150 : 2100;
-  const targetJungleBushes = quality === 'low' ? 1250 : 2400;
-  const targetFerns = quality === 'low' ? 650 : 1350;
-  const targetScrub = quality === 'low' ? 620 : 1180;
-  const targetRocks = quality === 'low' ? 140 : 260;
+  const targetTrees = quality === 'low' ? 760 : 1350;
+  const targetJungleBushes = quality === 'low' ? 720 : 1200;
+  const targetFerns = quality === 'low' ? 320 : 550;
+  const targetScrub = quality === 'low' ? 300 : 480;
+  const targetRocks = quality === 'low' ? 85 : 160;
 
   const foliageColliders = [];
   const treeTransforms = [];
@@ -217,16 +217,16 @@ export function buildForestAndFoliage(quality = 'high') {
   }
 
   // Build 4 InstancedMeshes for crisp multi-tier Nova Scotia spruce silhouettes
-  const trunkGeo = new THREE.CylinderGeometry(0.24, 0.42, 4.6, 6);
+  const trunkGeo = new THREE.CylinderGeometry(0.24, 0.42, 4.6, 5);
   trunkGeo.translate(0, 2.1, 0);
 
-  const tier1Geo = new THREE.ConeGeometry(3.2, 6.2, 7);
+  const tier1Geo = new THREE.ConeGeometry(3.2, 6.2, 6);
   tier1Geo.translate(0, 5.4, 0);
 
-  const tier2Geo = new THREE.ConeGeometry(2.55, 5.6, 7);
+  const tier2Geo = new THREE.ConeGeometry(2.55, 5.6, 6);
   tier2Geo.translate(0, 8.2, 0);
 
-  const tier3Geo = new THREE.ConeGeometry(1.75, 4.8, 7);
+  const tier3Geo = new THREE.ConeGeometry(1.75, 4.8, 6);
   tier3Geo.translate(0, 10.8, 0);
 
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2f24, roughness: 0.96 });

@@ -334,47 +334,216 @@ export function buildTownLandmarks(textures) {
       }
       colliders.push({ x: lm.x, z: lm.z, hx: 1.35, hz: 1.35, rotY: 0 });
     } else if (lm.kind === 'playground') {
-      // Mulch timber border + Swing Set A-frame + Merry-Go-Round
-      const sandMat = new THREE.MeshStandardMaterial({ color: 0x7a6c54, roughness: 0.98 });
-      addBox(root, 10.6, 0.16, 10.6, 0, 0.05, 0, sandMat, false, true);
+      // Playground Court Border, Turf Pad & Concrete Park Benches (matching FROM reference photos)
+      const turfMat = new THREE.MeshStandardMaterial({ color: 0x3b4d2a, roughness: 0.96 });
+      const mulchMat = new THREE.MeshStandardMaterial({ color: 0x614b34, roughness: 0.98 });
+      const concretePadMat = new THREE.MeshStandardMaterial({ color: 0xc2c0b8, roughness: 0.92 });
+      const swingRedMat = new THREE.MeshStandardMaterial({ color: 0xcc221d, roughness: 0.34, metalness: 0.25 });
+      const swingYellowMat = new THREE.MeshStandardMaterial({ color: 0xebb91b, roughness: 0.34, metalness: 0.22 });
+      const rbtBlueMat = new THREE.MeshStandardMaterial({ color: 0x1d5b92, roughness: 0.38, metalness: 0.28 });
+      const chainSilverMat = new THREE.MeshStandardMaterial({ color: 0xcad0d4, roughness: 0.28, metalness: 0.85 });
 
-      // Swing set top bar & angled legs
-      addBox(root, 5.2, 0.12, 0.12, -1.6, 3.1, -2.0, rustMetalMat);
-      for (const sx of [-4.0, 0.8]) {
-        const l1 = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3.4, 6), rustMetalMat);
-        l1.position.set(sx, 1.55, -2.8);
-        l1.rotation.x = 0.26;
-        root.add(l1);
-        const l2 = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3.4, 6), rustMetalMat);
-        l2.position.set(sx, 1.55, -1.2);
-        l2.rotation.x = -0.26;
-        root.add(l2);
+      addBox(root, 13.6, 0.14, 12.2, 0, 0.03, 0, turfMat, false, true);
+      addBox(root, 6.2, 0.06, 4.6, -2.2, 0.10, -2.1, mulchMat, false, true);
+      for (const bz of [-6.05, 6.05]) {
+        addBox(root, 13.8, 0.20, 0.22, 0, 0.10, bz, darkWoodMat);
       }
-      // Hanging seats
-      for (const bx of [-2.8, -1.6, -0.4]) {
-        addBox(root, 0.55, 0.06, 0.22, bx, 0.85, -2.0, darkWoodMat);
+      for (const bx of [-6.85, 6.85]) {
+        addBox(root, 0.22, 0.20, 12.2, bx, 0.10, 0, darkWoodMat);
       }
 
-      // Merry-go-round disc
-      const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 0.15, 14), brickMat);
-      disc.position.set(2.5, 0.45, 2.2);
-      root.add(disc);
-      addBox(root, 0.16, 0.9, 0.16, 2.5, 0.9, 2.2, rustMetalMat);
+      // 1) BRIGHT RED A-FRAME DOUBLE SWING SET w/ YELLOW TOP CROSSBAR & RED BUCKET SEATS (Ref Photo 2)
+      const swCx = -2.2;
+      const swCz = -2.1;
+      const halfSpan = 2.05;
+      const apexY = 2.92;
+      const legSpreadZ = 1.08;
+      const legLen = Math.hypot(apexY - 0.04, legSpreadZ);
+      const legTiltX = Math.atan2(legSpreadZ, apexY - 0.04);
 
-      // Playground colliders (swing set A-frame legs & merry-go-round)
+      for (const sx of [swCx - halfSpan, swCx + halfSpan]) {
+        // Poured light-concrete circular footing pads
+        for (const szOff of [-legSpreadZ, legSpreadZ]) {
+          const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.27, 0.08, 12), concretePadMat);
+          pad.position.set(sx, 0.07, swCz + szOff);
+          pad.receiveShadow = true;
+          root.add(pad);
+
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.052, legLen, 10), swingRedMat);
+          leg.position.set(sx, apexY * 0.5 + 0.02, swCz + szOff * 0.5);
+          leg.rotation.x = szOff > 0 ? legTiltX : -legTiltX;
+          leg.castShadow = true;
+          root.add(leg);
+        }
+        // Welded red apex saddle collar & bolted brace bar
+        const apexCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.24, 10), swingRedMat);
+        apexCollar.rotation.z = Math.PI * 0.5;
+        apexCollar.position.set(sx, apexY, swCz);
+        root.add(apexCollar);
+        addBox(root, 0.06, 0.07, 0.50, sx, apexY - 0.68, swCz, swingRedMat);
+      }
+
+      // Canary-Yellow thick horizontal top crossbar
+      const topBar = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, halfSpan * 2 + 0.34, 14), swingYellowMat);
+      topBar.rotation.z = Math.PI * 0.5;
+      topBar.position.set(swCx, apexY, swCz);
+      topBar.castShadow = true;
+      root.add(topBar);
+
+      // Two Swing Bays w/ Bearing Hangers, Silver Chains, Y-Yokes & Molded Red Seats
+      const swingPivots = [];
+      for (let b = 0; b < 2; b++) {
+        const bayX = swCx + (b === 0 ? -0.92 : 0.92);
+        const pivot = new THREE.Group();
+        pivot.position.set(bayX, apexY, swCz);
+        pivot.userData.dynamic = true;
+        root.add(pivot);
+        swingPivots.push(pivot);
+
+        const chainTopDrop = -2.28;
+        for (const cxOff of [-0.27, 0.27]) {
+          // Silver steel hanger clamp on yellow bar
+          const clamp = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.07, 10), chainSilverMat);
+          clamp.rotation.z = Math.PI * 0.5;
+          clamp.position.set(cxOff, 0, 0);
+          pivot.add(clamp);
+
+          // Upper main galvanized chain shaft + lower Y-shackle chains
+          const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.98, 6), chainSilverMat);
+          chain.position.set(cxOff, -0.99, 0);
+          chain.castShadow = true;
+          pivot.add(chain);
+
+          for (const fzOff of [-0.09, 0.09]) {
+            const yoke = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.34, 6), chainSilverMat);
+            yoke.position.set(cxOff, -2.14, fzOff * 0.5);
+            yoke.rotation.x = fzOff > 0 ? 0.26 : -0.26;
+            pivot.add(yoke);
+          }
+        }
+        // Molded red bucket/belt seat with upturned rims
+        addBox(pivot, 0.56, 0.065, 0.24, 0, chainTopDrop, 0, swingRedMat);
+        addBox(pivot, 0.07, 0.14, 0.24, -0.26, chainTopDrop + 0.05, 0, swingRedMat);
+        addBox(pivot, 0.07, 0.14, 0.24, 0.26, chainTopDrop + 0.05, 0, swingRedMat);
+      }
+
+      // 2) FROM SERIES MULTICOLOR PLAYGROUND ROUNDABOUT / MERRY-GO-ROUND (Ref Photo 1)
+      const rbX = 3.1;
+      const rbZ = 1.9;
+      const rbtRadius = 1.56;
+      const deckY = 0.52;
+      const railY = 1.14;
+
+      // Grounded heavy bearing pedestal & central steel shaft (static)
+      const rbPedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 0.56, 12), rustMetalMat);
+      rbPedestal.position.set(rbX, 0.28, rbZ);
+      rbPedestal.castShadow = true;
+      root.add(rbPedestal);
+
+      const rbSpinGroup = new THREE.Group();
+      rbSpinGroup.position.set(rbX, 0, rbZ);
+      rbSpinGroup.userData.dynamic = true;
+      root.add(rbSpinGroup);
+
+      // Center cylindrical drum hub & colored wedge skirt (Red / Yellow / Blue)
+      const wedgeMats = [swingRedMat, swingYellowMat, rbtBlueMat];
+      const segs = 6;
+      const segAngle = (Math.PI * 2) / segs;
+
+      const centerCap = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.52, 0.22, 12), rbtBlueMat);
+      centerCap.position.y = deckY + 0.06;
+      rbSpinGroup.add(centerCap);
+
+      for (let i = 0; i < segs; i++) {
+        const ang = i * segAngle;
+        const mSeg = wedgeMats[i % 3];
+        const nextMat = wedgeMats[(i + 1) % 3];
+
+        // Tapered hub apron wedge under deck (matches Ref Photo 1 hub body!)
+        const segHub = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.68, 0.38, 0.28, 6, 1, false, ang, segAngle + 0.04),
+          mSeg
+        );
+        segHub.position.y = deckY - 0.14;
+        rbSpinGroup.add(segHub);
+
+        // Radial steel deck beam out to perimeter seat paddle
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.075, rbtRadius), mSeg);
+        arm.position.set(Math.sin(ang) * (rbtRadius * 0.5), deckY, Math.cos(ang) * (rbtRadius * 0.5));
+        arm.rotation.y = ang;
+        arm.castShadow = true;
+        rbSpinGroup.add(arm);
+
+        // Flat rounded paddle seat at perimeter edge
+        const seatPad = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.06, 10), mSeg);
+        seatPad.position.set(Math.sin(ang) * (rbtRadius - 0.12), deckY + 0.045, Math.cos(ang) * (rbtRadius - 0.12));
+        rbSpinGroup.add(seatPad);
+
+        // Vertical colored tubular stanchion post rising from rim
+        const postR = rbtRadius - 0.18;
+        const px = Math.sin(ang) * postR;
+        const pz = Math.cos(ang) * postR;
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, railY - deckY, 8), mSeg);
+        post.position.set(px, (deckY + railY) * 0.5, pz);
+        post.castShadow = true;
+        rbSpinGroup.add(post);
+
+        // Curved colored tubular safety rail arc between adjacent posts
+        const midAng = ang + segAngle * 0.5;
+        const segLen = 2 * postR * Math.sin(segAngle * 0.5) + 0.04;
+        const midX = Math.sin(midAng) * (postR * Math.cos(segAngle * 0.5));
+        const midZ = Math.cos(midAng) * (postR * Math.cos(segAngle * 0.5));
+        const topRail = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, segLen, 8), nextMat);
+        topRail.position.set(midX, railY, midZ);
+        topRail.rotation.z = Math.PI * 0.5;
+        topRail.rotation.y = midAng;
+        topRail.castShadow = true;
+        rbSpinGroup.add(topRail);
+
+        // Lower outer deck ring chord
+        const ringBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, segLen * 1.12, 8), mSeg);
+        ringBeam.position.set(midX * 1.12, deckY, midZ * 1.12);
+        ringBeam.rotation.z = Math.PI * 0.5;
+        ringBeam.rotation.y = midAng;
+        rbSpinGroup.add(ringBeam);
+      }
+
+      // 3) Painted Concrete Park Benches behind Swing Set (matching Ref Photo 2 background!)
+      for (const [bx, bz] of [[-2.2, -4.65], [3.6, -4.4]]) {
+        addBox(root, 2.35, 0.10, 0.56, bx, 0.48, bz, concretePadMat);
+        addBox(root, 0.24, 0.42, 0.46, bx - 0.85, 0.24, bz, concretePadMat);
+        addBox(root, 0.24, 0.42, 0.46, bx + 0.85, 0.24, bz, concretePadMat);
+      }
+
+      // Gentle eerie ambient playground spin & wind swing motion!
+      let pgElapsed = 0;
+      updatables.push((dt, _tm, camPos) => {
+        if (camPos && Math.hypot(camPos.x - lm.x, camPos.z - lm.z) > 85) return;
+        pgElapsed += dt;
+        rbSpinGroup.rotation.y += dt * 0.26;
+        for (let s = 0; s < swingPivots.length; s++) {
+          swingPivots[s].rotation.x = Math.sin(pgElapsed * 1.45 + s * 1.75) * 0.075;
+        }
+      });
+
+      // Accurate Playground Colliders (A-frame legs, roundabout hub/rim & park benches)
       const pCos = Math.cos(lm.rotY || 0);
       const pSin = Math.sin(lm.rotY || 0);
-      const addPgCol = (lx, lz, hx, hz) =>
+      const addPgCol = (lx, lz, hx, hz, maxY = baseY + 2.8) =>
         colliders.push({
           x: lm.x + lx * pCos + lz * pSin,
           z: lm.z - lx * pSin + lz * pCos,
           hx,
           hz,
           rotY: lm.rotY || 0,
+          maxY,
         });
-      addPgCol(-4.0, -2.0, 0.28, 1.15);
-      addPgCol(0.8, -2.0, 0.28, 1.15);
-      addPgCol(2.5, 2.2, 1.55, 1.55);
+      addPgCol(swCx - halfSpan, swCz, 0.28, 1.15);
+      addPgCol(swCx + halfSpan, swCz, 0.28, 1.15);
+      addPgCol(rbX, rbZ, 1.55, 1.55, baseY + 1.35);
+      addPgCol(-2.2, -4.65, 1.22, 0.34, baseY + 0.85);
+      addPgCol(3.6, -4.4, 1.22, 0.34, baseY + 0.85);
+      root.userData.dynamic = true;
     } else if (lm.kind === 'greenhouse') {
       addBox(root, 9.0, 1.0, 6.2, 0, 0.4, 0, foundationMat);
       addBox(root, 8.8, 2.6, 6.0, 0, 2.2, 0, glassHouseMat, false, false);
