@@ -3,6 +3,7 @@ import { getTerrainHeight } from './terrain.js';
 import { triggerFromLoopEffect } from './fromLoop.js';
 import {
   buildDetailedCharacterRig,
+  buildEntityColliderGrid,
   getEntityFloorHeight,
   moveEntityWithCollisions,
 } from './characterModels.js';
@@ -142,6 +143,8 @@ export class MonsterManager {
     this.caveInfo = caveInfo;
     this.talismans = talismans;
     this.colliders = colliders;
+    this._colliderGrid = buildEntityColliderGrid(colliders, 16);
+    this._lastColliderCount = Array.isArray(colliders) ? colliders.length : 0;
     this.floorZones = floorZones;
     this.forestPortals = forestPortals;
     this.doorsList = doorsList;
@@ -402,6 +405,7 @@ export class MonsterManager {
 
   _tryBreachUnprotectedDoor(x, z) {
     if (!Array.isArray(this.doorsList)) return false;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     let waiting = false;
     for (let i = 0; i < this.doorsList.length; i++) {
       const dr = this.doorsList[i];
@@ -434,7 +438,10 @@ export class MonsterManager {
         if (this.talismans?.hasTalismanNear?.(dr.worldPos.x, dr.worldPos.z, 18)) {
           continue;
         }
-        if (!dr.isOpen) dr.toggle?.();
+        if (!dr.isOpen && now - (dr._aiLastToggleAt ?? -Infinity) >= 1800) {
+          dr.toggle?.();
+          dr._aiLastToggleAt = now;
+        }
         if ((dr.openAmount ?? 1) < 0.48) waiting = true;
       }
     }
@@ -930,8 +937,14 @@ export class MonsterManager {
           playerInProtectedCar &&
           Math.hypot(nextX - pCarX, nextZ - pCarZ) < 3.55;
 
+        const colLen = Array.isArray(this.colliders) ? this.colliders.length : 0;
+        if (colLen !== this._lastColliderCount) {
+          this._lastColliderCount = colLen;
+          this._colliderGrid = buildEntityColliderGrid(this.colliders, 16);
+        }
+        const mGrid = this._colliderGrid;
         if (!waitingDoor && !hitsProtectedCar && !this._isInsideProtectedZone(nextX, nextZ)) {
-          const resolved = moveEntityWithCollisions(c.x, c.z, nextX, nextZ, c.y, 0.45, this.colliders);
+          const resolved = moveEntityWithCollisions(c.x, c.z, nextX, nextZ, c.y, 0.45, mGrid);
           const moved = Math.hypot(resolved.x - c.x, resolved.z - c.z);
           if (!this._isInsideProtectedZone(resolved.x, resolved.z)) {
             if (resolved.hit && moved < step * 0.35) {
@@ -949,7 +962,7 @@ export class MonsterManager {
                 resolved.z + (perpZ * 0.85 + dirZ * 0.25) * step,
                 c.y,
                 0.45,
-                this.colliders
+                mGrid
               );
               if (!this._isInsideProtectedZone(slide.x, slide.z)) {
                 c.x = slide.x;

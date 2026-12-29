@@ -189,10 +189,12 @@ export function buildExactGasStationBar(lm, baseY) {
     opacity: 0.88,
   });
   const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x9aa8a2,
-    roughness: 0.22,
+    color: 0x383d3c,
+    emissive: 0xffb352,
+    emissiveIntensity: 0.05,
+    roughness: 0.18,
     transparent: true,
-    opacity: 0.3,
+    opacity: 0.34,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
@@ -643,7 +645,8 @@ export function buildExactGasStationBar(lm, baseY) {
     floorZones,
     doors,
     warmLightAnchor: new THREE.Vector3(frontAnchor.x, baseY + 3.4, frontAnchor.z),
-    update(dt) {
+    update(dt, timeMode = 'day') {
+      glassMat.emissiveIntensity = timeMode === 'night' ? 0.48 : timeMode === 'dusk' ? 0.22 : 0.05;
       for (let i = 0; i < doors.length; i++) {
         doors[i].update?.(dt);
       }

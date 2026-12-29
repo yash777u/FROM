@@ -7,7 +7,9 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#0b0e0d" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>FROM — Layer 1: The Town</title>
     <link rel="stylesheet" href="/src/styles/main.css" />
   </head>
@@ -550,6 +552,41 @@
             <div class="settings-row">
               <span>Arrival Cutscene</span>
               <button id="set-replay-intro-btn" class="tool-btn" type="button">Replay Intro</button>
+            </div>
+
+            <div class="settings-section-title">VISUALS, COLOUR &amp; SHADING</div>
+            <div class="settings-stack-row">
+              <div class="settings-stack-label">Colour Grading Look</div>
+              <div class="settings-chip-row" role="group" aria-label="Colour Grading">
+                <button class="settings-chip active" data-grade="netflix" type="button">Netflix</button>
+                <button class="settings-chip" data-grade="golden" type="button">Warm</button>
+                <button class="settings-chip" data-grade="horror" type="button">Horror</button>
+                <button class="settings-chip" data-grade="retro" type="button">35mm</button>
+                <button class="settings-chip" data-grade="natural" type="button">Clear</button>
+              </div>
+            </div>
+            <div class="settings-stack-row">
+              <div class="settings-stack-label">Shadows &amp; Shading</div>
+              <div class="settings-chip-row" role="group" aria-label="Shading Quality">
+                <button class="settings-chip" data-shading="high" type="button">Ultra Soft</button>
+                <button class="settings-chip active" data-shading="medium" type="button">Balanced</button>
+                <button class="settings-chip" data-shading="off" type="button">No Shadows</button>
+              </div>
+            </div>
+            <div class="settings-stack-row">
+              <div class="settings-stack-label">Resources &amp; Textures</div>
+              <div class="settings-chip-row" role="group" aria-label="Resource Quality">
+                <button class="settings-chip active" data-resources="hd" type="button">HD Resources</button>
+                <button class="settings-chip" data-resources="sd" type="button">Standard (Fast)</button>
+              </div>
+            </div>
+            <div class="settings-row">
+              <span>Bloom Glow</span>
+              <button id="set-bloom-btn" class="tool-btn active" type="button">On</button>
+            </div>
+            <div class="settings-row">
+              <span>35mm Film Grain</span>
+              <button id="set-grain-btn" class="tool-btn active" type="button">On</button>
             </div>
 
             <div class="settings-section-title">DEVELOPER SETTINGS</div>

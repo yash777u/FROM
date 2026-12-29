@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { enhanceSceneMaterialsAndShading } from './pbrShaderSystem.js';
 
 const SKIN_FRESH = new THREE.Color(0xd8a98a);
 const SKIN_PALE = new THREE.Color(0x98a196);
@@ -223,6 +224,7 @@ export class CorpseManager {
       graveGroup,
       mats: { skinMat, jacketMat, flannelMat, jeansMat },
     };
+    enhanceSceneMaterialsAndShading(root);
 
     const bury = (ctrl) => {
       if (corpse.buried) return false;

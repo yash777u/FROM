@@ -8,11 +8,12 @@ export default defineConfig({
   build: {
     target: 'es2020',
     sourcemap: false,
-    chunkSizeWarningLimit: 900,
+    chunkSizeWarningLimit: 2600,
     rollupOptions: {
       output: {
         manualChunks: {
           three: ['three'],
+          playcanvas: ['playcanvas'],
         },
       },
     },

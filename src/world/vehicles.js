@@ -1,7 +1,197 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { getTerrainHeight, distanceToNearestRoad } from './terrain.js';
 import { applyFromWorldLoop, triggerFromLoopEffect } from './fromLoop.js';
 import { batchStaticGroup } from './geometryBatcher.js';
+import { enhanceSceneMaterialsAndShading } from './pbrShaderSystem.js';
+
+const VEH_GLTF_LOADER = new GLTFLoader();
+let VEH_KIT = null;
+let VEH_KIT_PROMISE = null;
+
+/**
+ * Preload the sculpted Blender `vehicles_kit.glb` once so Town, Motel Pool & Car Graveyard
+ * synchronously instantiate hyperrealistic 1971 F-100 Pickup & 1996 Crown Victoria meshes.
+ */
+export function preloadVehicleKit() {
+    if (VEH_KIT_PROMISE) return VEH_KIT_PROMISE;
+    VEH_KIT_PROMISE = VEH_GLTF_LOADER.loadAsync('./models/vehicles_kit.glb')
+        .then((gltf) => {
+            const nodes = {};
+            gltf.scene.traverse((obj) => {
+                obj.userData.dynamic = true;
+                if (obj.isMesh) {
+                    obj.castShadow = true;
+                    obj.receiveShadow = true;
+                    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+                    for (const m of mats) {
+                        if (!m) continue;
+                        if (m.name === 'Mat_VehGlass') {
+                            m.transparent = true;
+                            m.opacity = 0.22;
+                            m.side = THREE.DoubleSide;
+                            m.depthWrite = false;
+                        }
+                    }
+                }
+                if (obj.name && obj.name.startsWith('VehKit_')) {
+                    nodes[obj.name] = obj;
+                }
+            });
+            enhanceSceneMaterialsAndShading(gltf.scene);
+            VEH_KIT = nodes;
+            return nodes;
+        })
+        .catch((err) => {
+            console.warn('vehicles_kit.glb load failed (using procedural fallback):', err);
+            VEH_KIT = null;
+            return null;
+        });
+    return VEH_KIT_PROMISE;
+}
+
+export function getVehicleKit() {
+    return VEH_KIT;
+}
+
+/**
+ * Clone a sculpted vehicle body or wheel from `vehicles_kit.glb`, isolating per-car paint
+ * and toggleable emissive light materials without mutating shared kit templates.
+ */
+function instantiateGlbVehicle(kind, options = {}) {
+    const isTruck = kind === 'truck';
+    const bodySrc = VEH_KIT?.[isTruck ? 'VehKit_Truck_Body' : 'VehKit_Sedan_Body'];
+    const wheelSrc = VEH_KIT?.[isTruck ? 'VehKit_Truck_Wheel' : 'VehKit_Sedan_Wheel'];
+    if (!bodySrc || !wheelSrc) return null;
+
+    const car = new THREE.Group();
+    car.name = options.name || (isTruck ? 'VintageBluePickupTruck' : 'Sedan');
+
+    const paintHex = options.color ?? (isTruck ? 0x1b3068 : 0x2a4b7c);
+    const carHeadlightMat = new THREE.MeshStandardMaterial({ color: 0xcfd6da, roughness: 0.16, metalness: 0.25, emissive: 0xfff1cc, emissiveIntensity: 0 });
+    const carTailLightMat = new THREE.MeshStandardMaterial({ color: 0x6e1010, roughness: 0.28, metalness: 0.15, emissive: 0xff2218, emissiveIntensity: 0 });
+    const carReverseMat = new THREE.MeshStandardMaterial({ color: 0xd8dde2, roughness: 0.24, metalness: 0.2, emissive: 0xf4f8ff, emissiveIntensity: 0 });
+    const carDomeMat = new THREE.MeshStandardMaterial({ color: 0xf0e6ce, roughness: 0.3, emissive: 0xffd28a, emissiveIntensity: 0 });
+    let carDashMat = null;
+
+    const bodyClone = bodySrc.clone(true);
+    const paintCache = new Map();
+    const getPaintMat = (srcMat) => {
+        if (paintCache.has(srcMat)) return paintCache.get(srcMat);
+        const pm = srcMat.clone();
+        if (pm.color) pm.color.set(paintHex);
+        if (options.roughness !== undefined) pm.roughness = options.roughness;
+        if (options.metalness !== undefined) pm.metalness = options.metalness;
+        paintCache.set(srcMat, pm);
+        return pm;
+    };
+
+    const doorPivots = {};
+    const doorMap = isTruck
+        ? { FL: ['fl', 1], FR: ['fr', -1] }
+        : { FL: ['fl', 1], FR: ['fr', -1], RL: ['rl', 1], RR: ['rr', -1] };
+
+    bodyClone.traverse((node) => {
+        node.userData.dynamic = true;
+        if (node.name.includes('_SteerWheel')) {
+            car.userData.steeringWheel = node;
+        }
+        for (const [suffix, [key, sx]] of Object.entries(doorMap)) {
+            if (node.name.endsWith(`_Door${suffix}`)) {
+                doorPivots[key] = { pivot: node, sx, openAmount: 0, targetOpen: 0 };
+            }
+        }
+        if (!node.isMesh) return;
+        node.castShadow = !node.name.includes('_Glass');
+        node.receiveShadow = true;
+
+        const mat = node.material;
+        if (!mat) return;
+        const mName = mat.name || '';
+        if (mName.startsWith('Mat_VehPaint')) {
+            node.material = getPaintMat(mat);
+        } else if (mName === 'Mat_VehHeadlight' || node.name.includes('_Headlights')) {
+            const hm = mat.clone();
+            hm.emissive = new THREE.Color(0xfff1cc);
+            hm.emissiveIntensity = 0;
+            node.material = hm;
+            if (!car.userData._headlightMatRef) car.userData._headlightMatRef = hm;
+        } else if (mName === 'Mat_VehTaillight' || node.name.includes('_Taillights')) {
+            node.material = carTailLightMat;
+        } else if (mName === 'Mat_VehReverse' || node.name.includes('_ReverseLights')) {
+            node.material = carReverseMat;
+        } else if (mName === 'Mat_VehDome' || node.name.includes('_Dome')) {
+            node.material = carDomeMat;
+        } else if (mName === 'Mat_VehDash' || node.name.includes('_Dash')) {
+            carDashMat = mat.clone();
+            carDashMat.emissive = new THREE.Color(0x9be0a8);
+            carDashMat.emissiveMap = carDashMat.map;
+            carDashMat.emissiveIntensity = 0;
+            node.material = carDashMat;
+        }
+    });
+
+    // Separate sprung chassisGroup from unsprung wheels so suspension pitch/roll/heave moves body above planted tires!
+    const chassisGroup = new THREE.Group();
+    chassisGroup.name = 'ChassisSprung';
+    chassisGroup.userData.dynamic = true;
+    chassisGroup.add(bodyClone);
+    car.add(chassisGroup);
+    car.userData.chassisGroup = chassisGroup;
+
+    // 4 Unsprung Wheels w/ Front Steer Pivots & Center-Axis Rolling Groups
+    const halfTrack = isTruck ? 0.94 : 0.88;
+    const wheelY = isTruck ? 0.42 : 0.34;
+    const frontZ = isTruck ? 1.58 : 1.42;
+    const rearZ = isTruck ? -1.52 : -1.42;
+    const wheelAssemblies = [];
+
+    for (const wz of [frontZ, rearZ]) {
+        const isFront = wz > 0;
+        for (const sx of [-1, 1]) {
+            const steerPivot = new THREE.Group();
+            steerPivot.position.set(sx * halfTrack, wheelY, wz);
+            steerPivot.userData.isSteerPivot = isFront;
+            steerPivot.userData.side = sx;
+            steerPivot.userData.restY = wheelY;
+            steerPivot.userData.localX = sx * halfTrack;
+            steerPivot.userData.localZ = wz;
+            steerPivot.userData.dynamic = true;
+
+            const spinGroup = new THREE.Group();
+            spinGroup.userData.isWheel = true;
+            spinGroup.userData.wheelRadius = wheelY;
+            spinGroup.userData.isFront = isFront;
+            spinGroup.userData.dynamic = true;
+
+            const wMesh = wheelSrc.clone(true);
+            if (sx < 0) wMesh.rotation.y = Math.PI;
+            wMesh.traverse((n) => {
+                n.userData.dynamic = true;
+                if (n.isMesh) {
+                    n.castShadow = true;
+                    n.receiveShadow = true;
+                }
+            });
+            spinGroup.add(wMesh);
+            steerPivot.add(spinGroup);
+            car.add(steerPivot);
+            wheelAssemblies.push({ steerPivot, spinGroup, isFront, side: sx, restY: wheelY, localX: sx * halfTrack, localZ: wz });
+        }
+    }
+
+    car.userData.wheelAssemblies = wheelAssemblies;
+    car.userData.lightMats = {
+        headlightMat: car.userData._headlightMatRef || carHeadlightMat,
+        tailLightMat: carTailLightMat,
+        reverseLightMat: carReverseMat,
+        domeMat: carDomeMat,
+        dashMat: carDashMat,
+        lightsOn: false,
+    };
+    car.userData.vehicleDoorPivots = doorPivots;
+    return car;
+}
 
 /**
  * Procedural 1990s Instrument Cluster & Radio Canvas Texture (unpowered/off needles & dial markings).
@@ -165,6 +355,44 @@ function addBucketSeat(parent, x, floorY, z, mats) {
  * Local orientation: +Z = Front nose, -Z = Rear trunk, +X = Left (Driver side), -X = Right (Passenger side).
  */
 export function buildSedan(options = {}, sharedMats = null) {
+    const glbSedan = instantiateGlbVehicle('sedan', options);
+    if (glbSedan) {
+        glbSedan.userData.seatDefs = [
+            {
+                id: 'driver',
+                label: 'Driver Seat',
+                doorKey: 'fl',
+                eyeLocal: new THREE.Vector3(0.42, 1.3, 0.14),
+                promptLocal: new THREE.Vector3(1.18, 1.0, 0.32),
+                exitLocal: new THREE.Vector3(1.68, 0.0, 0.25),
+            },
+            {
+                id: 'front_passenger',
+                label: 'Front Passenger Seat',
+                doorKey: 'fr',
+                eyeLocal: new THREE.Vector3(-0.42, 1.3, 0.14),
+                promptLocal: new THREE.Vector3(-1.18, 1.0, 0.32),
+                exitLocal: new THREE.Vector3(-1.68, 0.0, 0.25),
+            },
+            {
+                id: 'rear_left',
+                label: 'Rear Left Seat',
+                doorKey: 'rl',
+                eyeLocal: new THREE.Vector3(0.42, 1.23, -0.74),
+                promptLocal: new THREE.Vector3(1.18, 1.0, -0.62),
+                exitLocal: new THREE.Vector3(1.68, 0.0, -0.65),
+            },
+            {
+                id: 'rear_right',
+                label: 'Rear Right Seat',
+                doorKey: 'rr',
+                eyeLocal: new THREE.Vector3(-0.42, 1.23, -0.74),
+                promptLocal: new THREE.Vector3(-1.18, 1.0, -0.62),
+                exitLocal: new THREE.Vector3(-1.68, 0.0, -0.65),
+            },
+        ];
+        return glbSedan;
+    }
     const mats = sharedMats || createSharedVehicleMaterials();
     const paintColor = options.color ?? 0x2a4b7c;
     const paintMat = new THREE.MeshStandardMaterial({
@@ -409,6 +637,36 @@ export function buildSedan(options = {}, sharedMats = null) {
  * vintage metal dash with gauges, floor gearshift, 2 swinging cab doors, and unpowered headlights.
  */
 export function buildVintagePickupTruck(options = {}, sharedMats = null) {
+    const glbTruck = instantiateGlbVehicle('truck', options);
+    if (glbTruck) {
+        glbTruck.userData.seatDefs = [
+            {
+                id: 'driver',
+                label: 'Truck Driver Seat',
+                doorKey: 'fl',
+                eyeLocal: new THREE.Vector3(0.48, 1.63, 0.05),
+                promptLocal: new THREE.Vector3(1.25, 1.15, 0.15),
+                exitLocal: new THREE.Vector3(1.78, 0.0, 0.15),
+            },
+            {
+                id: 'middle',
+                label: 'Truck Middle Seat',
+                doorKey: 'fl',
+                eyeLocal: new THREE.Vector3(0.0, 1.63, 0.05),
+                promptLocal: new THREE.Vector3(1.25, 1.15, -0.15),
+                exitLocal: new THREE.Vector3(1.78, 0.0, -0.1),
+            },
+            {
+                id: 'passenger',
+                label: 'Truck Passenger Seat',
+                doorKey: 'fr',
+                eyeLocal: new THREE.Vector3(-0.48, 1.63, 0.05),
+                promptLocal: new THREE.Vector3(-1.25, 1.15, 0.15),
+                exitLocal: new THREE.Vector3(-1.78, 0.0, 0.15),
+            },
+        ];
+        return glbTruck;
+    }
     const mats = sharedMats || createSharedVehicleMaterials();
     const truckBlueMat = new THREE.MeshStandardMaterial({
         color: options.color ?? 0x1b3068,
@@ -655,12 +913,12 @@ export function alignVehicleToTerrain(
     if (roadInfo.dist < 1.2) {
         roadLift =
             roadInfo.type === 'highway'
-                ? 0.23
+                ? 0.095
                 : roadInfo.type === 'asphalt'
-                ? 0.2
+                ? 0.08
                 : roadInfo.type === 'gravel'
-                ? 0.16
-                : 0.13;
+                ? 0.06
+                : 0.045;
     }
 
     const sampleH = (lx, lz) =>
@@ -716,13 +974,16 @@ export function registerEnterableVehicle(
     const frontZ = driveOpts?.frontZ ?? 1.45;
     const rearZ = driveOpts?.rearZ ?? -1.42;
 
-    // Collect wheel meshes (separating rear wheels for realistic burnout/drift spin & tire smoke!)
+    // Collect wheel meshes (separating rear wheels for burnout/drift spin & front steer pivots!)
     const wheels = [];
     const rearWheels = [];
+    const wheelAssemblies = vehicleGroup.userData.wheelAssemblies || [];
+    const chassisGroup = vehicleGroup.userData.chassisGroup || null;
+    const isTruck = vehicleGroup.name.includes('Truck') || halfTrack > 0.91;
     vehicleGroup.traverse((obj) => {
         if (obj.userData?.isWheel) {
             wheels.push(obj);
-            if (obj.position.z < 0) rearWheels.push(obj);
+            if (obj.userData.isFront === false || obj.position.z < 0) rearWheels.push(obj);
         }
     });
 
@@ -808,15 +1069,36 @@ export function registerEnterableVehicle(
     const driveState = isDrivable
         ? {
               drivable: true,
+              isTruck,
               x: worldX,
               y: worldY,
               z: worldZ,
               rotY,
+              vx: 0,
+              vz: 0,
               speed: 0,
+              vLat: 0,
+              yawRate: 0,
               driftAngle: 0,
               bodyRoll: 0,
               appliedBodyRoll: 0,
               steerAngle: 0,
+              wheelSteerAngle: 0,
+              gear: 'P',
+              gearNum: 1,
+              rpm: 820,
+              shiftTimer: 0,
+              braking: false,
+              reversing: false,
+              surface: 'asphalt',
+              surfaceIntensity: 0,
+              suspHeave: 0,
+              suspHeaveVel: 0,
+              suspPitch: 0,
+              suspPitchVel: 0,
+              suspRoll: 0,
+              suspRollVel: 0,
+              prevGroundY: worldY,
               fuel: driveOpts.initialFuel ?? 100,
               maxFuel: 100,
               health: 100,
@@ -831,9 +1113,87 @@ export function registerEnterableVehicle(
               drifting: false,
               burnoutRpm: 0,
               drivenThisFrame: false,
+              idleTimer: 0,
               collider: driveOpts.collider || null,
           }
         : null;
+
+    // Continuous Web Audio car engine + tire screech synthesizer (cleanly muted when exiting!)
+    let carAudio = null;
+    const ensureCarAudio = () => {
+        if (carAudio) return carAudio;
+        const ctx = window.__FROM_WORLD__?.soundscape?.ctx;
+        if (!ctx || ctx.state !== 'running') return null;
+        try {
+            const osc1 = ctx.createOscillator();
+            const osc2 = ctx.createOscillator();
+            osc1.type = 'sawtooth';
+            osc2.type = 'triangle';
+            const filter = ctx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.value = 180;
+            filter.Q.value = 1.8;
+            const engineGain = ctx.createGain();
+            engineGain.gain.value = 0.0001;
+            osc1.connect(filter);
+            osc2.connect(filter);
+            filter.connect(engineGain);
+            engineGain.connect(ctx.destination);
+            osc1.start();
+            osc2.start();
+
+            // Filtered noise for tire screech / gravel slide
+            const bufLen = Math.floor(ctx.sampleRate * 0.6);
+            const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+            const data = buf.getChannelData(0);
+            for (let i = 0; i < bufLen; i++) data[i] = Math.random() * 2 - 1;
+            const noiseSrc = ctx.createBufferSource();
+            noiseSrc.buffer = buf;
+            noiseSrc.loop = true;
+            const screechFilter = ctx.createBiquadFilter();
+            screechFilter.type = 'bandpass';
+            screechFilter.frequency.value = 1150;
+            screechFilter.Q.value = 3.2;
+            const screechGain = ctx.createGain();
+            screechGain.gain.value = 0.0001;
+            noiseSrc.connect(screechFilter);
+            screechFilter.connect(screechGain);
+            screechGain.connect(ctx.destination);
+            noiseSrc.start();
+
+            carAudio = { ctx, osc1, osc2, filter, engineGain, screechFilter, screechGain, active: true };
+            return carAudio;
+        } catch {
+            return null;
+        }
+    };
+    const updateCarAudio = (rpm, throttleLoad, slipIntensity, isGravelOrOffroad) => {
+        const audio = ensureCarAudio();
+        if (!audio || !audio.active) return;
+        const now = audio.ctx.currentTime;
+        const baseHz = isTruck ? 34 : 42;
+        const maxHz = isTruck ? 124 : 148;
+        const tRpm = Math.max(0, Math.min(1, (rpm - 750) / 5200));
+        const freq = baseHz + tRpm * (maxHz - baseHz);
+        audio.osc1.frequency.setTargetAtTime(freq, now, 0.04);
+        audio.osc2.frequency.setTargetAtTime(freq * 1.98, now, 0.04);
+        audio.filter.frequency.setTargetAtTime(160 + tRpm * 520 + throttleLoad * 240, now, 0.05);
+        audio.engineGain.gain.setTargetAtTime(0.022 + tRpm * 0.024 + throttleLoad * 0.014, now, 0.05);
+
+        const sVol = Math.max(0, Math.min(1, slipIntensity)) * (isGravelOrOffroad ? 0.032 : 0.045);
+        audio.screechFilter.frequency.setTargetAtTime(isGravelOrOffroad ? 620 : 1280, now, 0.04);
+        audio.screechGain.gain.setTargetAtTime(Math.max(0.0001, sVol), now, 0.04);
+    };
+    const stopCarAudio = () => {
+        if (!carAudio) return;
+        try {
+            const now = carAudio.ctx.currentTime;
+            carAudio.engineGain.gain.setTargetAtTime(0.0001, now, 0.05);
+            carAudio.screechGain.gain.setTargetAtTime(0.0001, now, 0.03);
+        } catch {
+            // Audio context may be closed
+        }
+    };
 
     if (driveOpts?.collider) {
         driveOpts.collider.isVehicle = true;
@@ -971,6 +1331,7 @@ export function registerEnterableVehicle(
 
         playCarSfx('explode');
 
+        stopCarAudio();
         // Turn off flames & flash big explosion fireball
         for (let i = 0; i < fireFlames.length; i++) fireFlames[i].visible = false;
         if (explosionFlash) {
@@ -1068,114 +1429,130 @@ export function registerEnterableVehicle(
         return false;
     };
 
-    // Shared motion integrator used both when driving AND when coasting unoccupied!
-    const integrateVehicleMotion = (safeDt, controller) => {
+    // Shared 2D motion, terrain alignment, suspension spring & wheel kinematics integrator!
+    const integrateVehicleMotion = (safeDt, controller, targetPitchForce = 0, targetRollForce = 0, idleBuzz = 0) => {
         const st = driveState;
-        if (!st || st.destroyed || Math.abs(st.speed) <= 0.01) return;
+        if (!st || st.destroyed) return;
 
-        // Include Vice City drift slip angle in travel direction!
-        const travelHeading = st.rotY - st.driftAngle * 0.55;
-        const totalDist = st.speed * safeDt;
-        const rawEndX = st.x + Math.sin(travelHeading) * totalDist;
-        const rawEndZ = st.z + Math.cos(travelHeading) * totalDist;
-        const loopRes = applyFromWorldLoop(rawEndX, rawEndZ);
-        const ctrl = controller || lastController || window.__FROM_WORLD__?.controller;
+        // 1. Update sprung suspension spring-damper ODEs EVEN at standstill (settles brakes & bumps!)
+        const pitchStiff = isTruck ? 64 : 84;
+        const pitchDamp = isTruck ? 8.5 : 10.5;
+        st.suspPitchVel += ((targetPitchForce - st.suspPitch) * pitchStiff - st.suspPitchVel * pitchDamp) * safeDt;
+        st.suspPitch = Math.max(-0.075, Math.min(0.075, st.suspPitch + st.suspPitchVel * safeDt));
 
-        if (loopRes.looped) {
-            st.x = loopRes.x;
-            st.z = loopRes.z;
-            st.y = getTerrainHeight(st.x, st.z);
-            if (ctrl?.seatedVehicle?.vehicleGroup === vehicleGroup) {
-                triggerFromLoopEffect(loopRes.message);
-            }
-        } else {
-            // Sub-step motion in <= 0.35m increments so fast cars NEVER tunnel through walls, poles, trees, or other cars!
-            const subSteps = Math.max(1, Math.ceil(Math.abs(totalDist) / 0.35));
-            const stepX = (rawEndX - st.x) / subSteps;
-            const stepZ = (rawEndZ - st.z) / subSteps;
-            let hit = false;
-            for (let s = 0; s < subSteps; s++) {
-                const testX = st.x + stepX;
-                const testZ = st.z + stepZ;
-                if (checkCarFootprint(testX, testZ, st.y, st.rotY, ctrl)) {
-                    hit = true;
-                    break;
+        const rollStiff = isTruck ? 58 : 76;
+        const rollDamp = isTruck ? 8.0 : 9.8;
+        st.suspRollVel += ((targetRollForce - st.suspRoll) * rollStiff - st.suspRollVel * rollDamp) * safeDt;
+        st.suspRoll = Math.max(-0.09, Math.min(0.09, st.suspRoll + st.suspRollVel * safeDt));
+        st.bodyRoll = st.suspRoll;
+
+        // 2. Integrate horizontal velocity (vx, vz) in world space w/ sub-stepped footprint collisions
+        const totalDx = st.vx * safeDt;
+        const totalDz = st.vz * safeDt;
+        const totalDist = Math.hypot(totalDx, totalDz);
+        const signedForwardDist = st.speed * safeDt;
+
+        if (totalDist > 1e-4) {
+            const rawEndX = st.x + totalDx;
+            const rawEndZ = st.z + totalDz;
+            const loopRes = applyFromWorldLoop(rawEndX, rawEndZ);
+            const ctrl = controller || lastController || window.__FROM_WORLD__?.controller;
+
+            if (loopRes.looped) {
+                st.x = loopRes.x;
+                st.z = loopRes.z;
+                st.y = getTerrainHeight(st.x, st.z);
+                st.prevGroundY = st.y;
+                if (ctrl?.seatedVehicle?.vehicleGroup === vehicleGroup) {
+                    triggerFromLoopEffect(loopRes.message);
                 }
-                st.x = testX;
-                st.z = testZ;
-            }
-
-            if (hit) {
-                const impactSpeed = Math.abs(st.speed);
-                if (impactSpeed > 7.5 && (st.crashCooldown ?? 0) <= 0) {
-                    const dmg = Math.min(24, (impactSpeed - 7.5) * 1.9);
-                    st.health = Math.max(0, st.health - dmg);
-                    st.crashCooldown = 0.45;
-                    playCarSfx('crash');
-                    if (impactSpeed > 11.0 && ctrl?.seatedVehicle?.vehicleGroup === vehicleGroup) {
-                        const riderDmg = Math.min(20, (impactSpeed - 10.5) * 1.6);
-                        ctrl.damagePlayer?.(riderDmg, 'Car Crash');
+            } else {
+                const subSteps = Math.max(1, Math.ceil(totalDist / 0.35));
+                const stepX = totalDx / subSteps;
+                const stepZ = totalDz / subSteps;
+                let hit = false;
+                for (let s = 0; s < subSteps; s++) {
+                    const testX = st.x + stepX;
+                    const testZ = st.z + stepZ;
+                    if (checkCarFootprint(testX, testZ, st.y, st.rotY, ctrl)) {
+                        hit = true;
+                        break;
                     }
-                    if (st.health <= 0 && !st.onFire && !st.destroyed) {
-                        st.onFire = true;
-                        st.fireTimer = 4.5; // 4.5s GTA Vice City bail-out countdown!
+                    st.x = testX;
+                    st.z = testZ;
+                }
+
+                if (hit) {
+                    const impactSpeed = totalDist / Math.max(0.001, safeDt);
+                    if (impactSpeed > 7.5 && (st.crashCooldown ?? 0) <= 0) {
+                        const dmg = Math.min(24, (impactSpeed - 7.5) * 1.9);
+                        st.health = Math.max(0, st.health - dmg);
+                        st.crashCooldown = 0.45;
+                        playCarSfx('crash');
+                        st.suspPitchVel += (st.speed >= 0 ? 1.0 : -1.0) * Math.min(1.4, impactSpeed * 0.08);
+                        if (impactSpeed > 11.0 && ctrl?.seatedVehicle?.vehicleGroup === vehicleGroup) {
+                            const riderDmg = Math.min(20, (impactSpeed - 10.5) * 1.6);
+                            ctrl.damagePlayer?.(riderDmg, 'Car Crash');
+                        }
+                        if (st.health <= 0 && !st.onFire && !st.destroyed) {
+                            st.onFire = true;
+                            st.fireTimer = 4.5;
+                        }
                     }
+                    const moveAngle = Math.atan2(totalDx, totalDz);
+                    const sepX = st.x - Math.sin(moveAngle) * 0.08;
+                    const sepZ = st.z - Math.cos(moveAngle) * 0.08;
+                    if (!checkCarFootprint(sepX, sepZ, st.y, st.rotY, ctrl)) {
+                        st.x = sepX;
+                        st.z = sepZ;
+                    }
+                    st.vx *= -0.14;
+                    st.vz *= -0.14;
+                    st.speed *= -0.14;
+                    if (Math.abs(st.speed) < 0.8) {
+                        st.vx = 0;
+                        st.vz = 0;
+                        st.speed = 0;
+                    }
+                    st.driftAngle *= 0.2;
                 }
-                // Gentle separation bounce so car never embeds into wall/tree/car
-                const backSign = st.speed >= 0 ? -1 : 1;
-                const sepX = st.x + Math.sin(travelHeading) * backSign * 0.08;
-                const sepZ = st.z + Math.cos(travelHeading) * backSign * 0.08;
-                if (!checkCarFootprint(sepX, sepZ, st.y, st.rotY, ctrl)) {
-                    st.x = sepX;
-                    st.z = sepZ;
+            }
+
+            // Push foot-player aside if struck by moving vehicle
+            if (ctrl?.pos && !ctrl.seatedVehicle && !ctrl.isDead && ctrl.mode === 'walk' && (st.exitGrace ?? 0) <= 0) {
+                const dxP = ctrl.pos.x - st.x;
+                const dzP = ctrl.pos.z - st.z;
+                const cosR = Math.cos(st.rotY);
+                const sinR = Math.sin(st.rotY);
+                const lxP = dxP * cosR - dzP * sinR;
+                const lzP = dxP * sinR + dzP * cosR;
+                const padW = carHalfW + 0.48;
+                const padL = Math.max(carFrontL, Math.abs(carRearL)) + 0.42;
+                if (Math.abs(lxP) < padW && Math.abs(lzP) < padL && Math.abs(ctrl.logicalFootY - st.y) < 1.8) {
+                    const ox = padW - Math.abs(lxP);
+                    const oz = padL - Math.abs(lzP);
+                    let pushLx = 0;
+                    let pushLz = 0;
+                    if (ox < oz) pushLx = lxP >= 0 ? ox : -ox;
+                    else pushLz = lzP >= 0 ? oz : -oz;
+                    const pushX = pushLx * cosR + pushLz * sinR;
+                    const pushZ = -pushLx * sinR + pushLz * cosR;
+                    if (ctrl._resolveCollisions) {
+                        const pushed = ctrl._resolveCollisions(ctrl.pos.x + pushX, ctrl.pos.z + pushZ, ctrl.logicalFootY);
+                        ctrl.pos.x = pushed.x;
+                        ctrl.pos.z = pushed.z;
+                    } else {
+                        ctrl.pos.x += pushX;
+                        ctrl.pos.z += pushZ;
+                    }
+                    const impact = Math.abs(st.speed);
+                    if (impact > 4.0) ctrl.damagePlayer?.(Math.min(60, (impact - 3.5) * 4.2), 'Hit by Vehicle');
                 }
-                st.speed = 0;
-                st.driftAngle *= 0.2;
             }
         }
 
-        // Prevent a moving/coasting car from passing through the player on foot!
-        if (ctrl?.pos && !ctrl.seatedVehicle && !ctrl.isDead && ctrl.mode === 'walk' && (st.exitGrace ?? 0) <= 0) {
-            const dxP = ctrl.pos.x - st.x;
-            const dzP = ctrl.pos.z - st.z;
-            const cosR = Math.cos(st.rotY);
-            const sinR = Math.sin(st.rotY);
-            const lxP = dxP * cosR - dzP * sinR;
-            const lzP = dxP * sinR + dzP * cosR;
-            const padW = carHalfW + 0.48;
-            const padL = Math.max(carFrontL, Math.abs(carRearL)) + 0.42;
-            if (Math.abs(lxP) < padW && Math.abs(lzP) < padL && Math.abs(ctrl.logicalFootY - st.y) < 1.8) {
-                const ox = padW - Math.abs(lxP);
-                const oz = padL - Math.abs(lzP);
-                let pushLx = 0;
-                let pushLz = 0;
-                if (ox < oz) pushLx = lxP >= 0 ? ox : -ox;
-                else pushLz = lzP >= 0 ? oz : -oz;
-                const pushX = pushLx * cosR + pushLz * sinR;
-                const pushZ = -pushLx * sinR + pushLz * cosR;
-                if (ctrl._resolveCollisions) {
-                    const pushed = ctrl._resolveCollisions(
-                        ctrl.pos.x + pushX,
-                        ctrl.pos.z + pushZ,
-                        ctrl.logicalFootY
-                    );
-                    ctrl.pos.x = pushed.x;
-                    ctrl.pos.z = pushed.z;
-                } else {
-                    ctrl.pos.x += pushX;
-                    ctrl.pos.z += pushZ;
-                }
-                const impact = Math.abs(st.speed);
-                if (impact > 4.0) {
-                    ctrl.damagePlayer?.(Math.min(60, (impact - 3.5) * 4.2), 'Hit by Vehicle');
-                }
-            }
-        }
-        const moveDist = totalDist;
-
-        // Smooth lag-free terrain alignment + cornering body roll!
-        const alpha = 1 - Math.exp(-14 * safeDt);
-        vehicleGroup.rotation.z -= st.appliedBodyRoll || 0;
+        // 3. Terrain alignment + spring heave excited by road height deltas & gravel/offroad bumps!
+        const alpha = 1 - Math.exp(-15 * safeDt);
         const targetY = alignVehicleToTerrain(
             vehicleGroup,
             st.x,
@@ -1186,15 +1563,47 @@ export function registerEnterableVehicle(
             rearZ,
             alpha
         );
+        const groundDeltaY = targetY - (st.prevGroundY ?? targetY);
+        st.prevGroundY = targetY;
         st.y += (targetY - st.y) * alpha;
-        st.appliedBodyRoll = st.bodyRoll || 0;
-        vehicleGroup.rotation.z += st.appliedBodyRoll;
+
+        // Offroad & gravel suspension bump harmonic excitation
+        const bumpAmp = st.surface === 'offroad' ? 0.028 : st.surface === 'gravel' ? 0.014 : 0.002;
+        const speedNorm = Math.min(1.0, Math.abs(st.speed) / 14.0);
+        const bumpWave = Math.sin(performance.now() * 0.022 + st.x * 0.7) * bumpAmp * speedNorm;
+        const heaveStiff = isTruck ? 86 : 112;
+        const heaveDamp = isTruck ? 10.5 : 13.0;
+        st.suspHeaveVel += ((-st.suspHeave + bumpWave) * heaveStiff - groundDeltaY * 32 - st.suspHeaveVel * heaveDamp) * safeDt;
+        st.suspHeave = Math.max(-0.085, Math.min(0.085, st.suspHeave + st.suspHeaveVel * safeDt));
+
         vehicleGroup.position.set(st.x - parentOff.x, st.y - parentOff.y, st.z - parentOff.z);
 
-        // Spin all 4 wheels proportionally to distance traveled
+        // Apply sprung pitch/roll/heave cleanly to chassisGroup while wheels stay planted on terrain!
+        if (chassisGroup) {
+            chassisGroup.position.y = st.suspHeave + idleBuzz;
+            chassisGroup.rotation.x = st.suspPitch;
+            chassisGroup.rotation.z = st.suspRoll;
+        } else {
+            vehicleGroup.rotation.z -= st.appliedBodyRoll || 0;
+            st.appliedBodyRoll = st.suspRoll;
+            vehicleGroup.rotation.z += st.appliedBodyRoll;
+        }
+
+        // 4. Spin wheels proportional to forward motion & keep tires anchored to ground across heave/pitch/roll!
         for (let i = 0; i < wheels.length; i++) {
             const r = wheels[i].userData.wheelRadius || 0.4;
-            wheels[i].rotation.x += moveDist / r;
+            wheels[i].rotation.x += signedForwardDist / r;
+        }
+        const wheelTurnRad = st.wheelSteerAngle || 0;
+        for (let i = 0; i < wheelAssemblies.length; i++) {
+            const wa = wheelAssemblies[i];
+            if (wa.isFront) {
+                // Subtle Ackermann geometry: inner wheel turns slightly sharper than outer wheel!
+                const innerBoost = (wa.side * wheelTurnRad < 0) ? 1.14 : 0.92;
+                wa.steerPivot.rotation.y = wheelTurnRad * innerBoost;
+            }
+            const dyLocal = Math.max(-0.06, Math.min(0.06, -st.suspHeave * 0.5));
+            wa.steerPivot.position.y = wa.restY + dyLocal;
         }
 
         if (st.collider) {
@@ -1227,63 +1636,143 @@ export function registerEnterableVehicle(
         }
     };
 
-    // GTA Vice City driving physics: drift, skidmarks, burnouts, damage, fire & explosion to ashes!
+    // Real 2D Tire-Slip Physics, 4-Speed Gearbox, Suspension Pitch/Roll/Heave, Live Lights & Web Audio Engine
+    const lightMatsRef = vehicleGroup.userData.lightMats;
+    const syncBrakesAndReverse = (braking, reversing) => {
+        if (!lightMatsRef || driveState?.destroyed) return;
+        const tailBase = lightMatsRef.lightsOn ? 1.8 : 0.0;
+        lightMatsRef.tailLightMat.emissiveIntensity = braking ? 3.8 : tailBase;
+        if (lightMatsRef.reverseLightMat) {
+            lightMatsRef.reverseLightMat.emissiveIntensity = reversing ? 2.6 : 0.0;
+        }
+    };
+
     const vehicleDriver = isDrivable
         ? {
               state: driveState,
               honk() {
                   if (!driveState.destroyed) playCarSfx('horn');
               },
+              onExitDriver() {
+                  driveState.braking = false;
+                  driveState.reversing = false;
+                  syncBrakesAndReverse(false, false);
+                  stopCarAudio();
+              },
               stepDrive(dt, gasInput, revInput, steerInput, handbrake, controller) {
                   if (controller) lastController = controller;
                   const st = driveState;
                   const safeDt = Math.min(0.05, dt);
                   st.drivenThisFrame = true;
+                  st.idleTimer = 0;
                   if (st.destroyed) {
+                      st.vx = 0;
+                      st.vz = 0;
                       st.speed = 0;
                       st.drifting = false;
                       st.burnout = false;
+                      stopCarAudio();
                       return;
                   }
 
                   const gas = st.fuel > 0 ? gasInput : 0;
                   const rev = st.fuel > 0 ? revInput : 0;
+                  // Smooth pedal ramp for progressive launch & braking feel
+                  st.smoothGas = (st.smoothGas ?? 0) + (gas - (st.smoothGas ?? 0)) * (1 - Math.exp(-14.0 * safeDt));
+                  st.smoothRev = (st.smoothRev ?? 0) + (rev - (st.smoothRev ?? 0)) * (1 - Math.exp(-14.0 * safeDt));
+                  const effGas = st.smoothGas;
+                  const effRev = st.smoothRev;
                   const isBurnout = gas > 0.1 && rev > 0.1 && !st.outOfFuel;
                   st.burnout = isBurnout;
 
-                  // Engine power scales slightly down only when heavily damaged
+                  // Detect driving surface under car (asphalt highway, gravel lane, or bouncy off-road terrain!)
+                  const roadInfo = distanceToNearestRoad(st.x, st.z);
+                  st.surface =
+                      roadInfo.dist < 2.2
+                          ? roadInfo.type === 'gravel'
+                              ? 'gravel'
+                              : 'asphalt'
+                          : 'offroad';
+
                   const hpFactor = st.health < 20 ? 0.72 : st.health < 45 ? 0.88 : 1.0;
-                  const maxFwd = 24.5 * hpFactor;
+                  const maxFwd = (isTruck ? 28.5 : 33.0) * hpFactor;
+                  const baseAccel = (isTruck ? 16.8 : 18.8) * hpFactor;
 
                   if (st.fuel <= 0) {
                       st.fuel = 0;
                       st.outOfFuel = true;
                   } else if (isBurnout) {
                       st.fuel = Math.max(0, st.fuel - 0.38 * safeDt);
-                      if (st.fuel <= 0) st.outOfFuel = true;
                   } else if (gas > 0.05 || rev > 0.05) {
-                      st.fuel = Math.max(0, st.fuel - (0.22 * Math.max(gas, rev) + 0.02) * safeDt);
-                      if (st.fuel <= 0) st.outOfFuel = true;
+                      st.fuel = Math.max(0, st.fuel - (0.20 * Math.max(gas, rev) + 0.02) * safeDt);
                   } else if (Math.abs(st.speed) > 0.2) {
                       st.fuel = Math.max(0, st.fuel - 0.015 * safeDt);
                   }
+                  if (st.fuel <= 0) st.outOfFuel = true;
 
-                  // Detect intentional GTA Vice City Drift (ONLY when holding Handbrake/Drift at speed — zero smoke on normal turns!)
+                  // Decompose world velocity into local forward (+Z) & lateral (+X) axes
+                  const sinR = Math.sin(st.rotY);
+                  const cosR = Math.cos(st.rotY);
+                  let vFwd = st.vx * sinR + st.vz * cosR;
+                  let vLat = st.vx * cosR - st.vz * sinR;
+
+                  // 4-Speed Automatic Gearbox + Shift Pulse + Realistic RPM
+                  const prevGear = st.gearNum || 1;
+                  const absFwd = Math.abs(vFwd);
+                  let nextGear = 1;
+                  if (vFwd < -0.4 || (rev > 0.1 && absFwd < 0.8 && !isBurnout)) {
+                      st.gear = 'R';
+                      nextGear = 1;
+                  } else if (absFwd < 0.25 && gas < 0.05 && !handbrake) {
+                      st.gear = 'P';
+                      nextGear = 1;
+                  } else {
+                      if (absFwd > 23.0) nextGear = 4;
+                      else if (absFwd > 15.5) nextGear = 3;
+                      else if (absFwd > 8.5) nextGear = 2;
+                      else nextGear = 1;
+                      st.gear = `${nextGear}`;
+                  }
+                  if (nextGear > prevGear && gas > 0.2 && absFwd > 4.0) {
+                      st.shiftTimer = 0.12;
+                      st.suspPitchVel -= 0.16; // Crisp automatic upshift nod!
+                  }
+                  st.gearNum = nextGear;
+                  if (st.shiftTimer > 0) st.shiftTimer = Math.max(0, st.shiftTimer - safeDt);
+
+                  const gearTops = [0, 9.5, 17.5, 24.5, maxFwd];
+                  const gLow = gearTops[nextGear - 1] * 0.55;
+                  const gHigh = Math.max(gLow + 4.0, gearTops[nextGear]);
+                  const speedRatio = Math.max(0, Math.min(1, (absFwd - gLow) / (gHigh - gLow)));
+                  const targetRpm = st.outOfFuel
+                      ? 0
+                      : isBurnout
+                        ? 4200 + st.burnoutRpm * 1600
+                        : st.gear === 'P'
+                          ? 820 + gas * 1800
+                          : st.shiftTimer > 0
+                            ? 2600
+                            : 1200 + speedRatio * 3900 + gas * 700;
+                  st.rpm += (targetRpm - st.rpm) * Math.min(1, safeDt * 12);
+
+                  // Longitudinal Throttle, Engine Braking, Service Brakes & Burnouts
                   const wantDrift =
                       !isBurnout &&
                       handbrake &&
                       Math.abs(steerInput) > 0.15 &&
-                      st.speed > 6.5;
+                      vFwd > 5.5;
                   st.drifting = wantDrift;
 
+                  let brakingNow = false;
+                  let longAccel = 0;
+
                   if (isBurnout) {
-                      const lockDecel = 26.0 * safeDt;
-                      st.speed =
-                          Math.abs(st.speed) <= lockDecel
-                              ? 0
-                              : st.speed - Math.sign(st.speed) * lockDecel;
-                      st.burnoutRpm = Math.min(1, st.burnoutRpm + safeDt * 1.4);
-                      const spinRate = (18 + st.burnoutRpm * 26) * safeDt;
+                      brakingNow = true;
+                      const dec = 28.0 * safeDt;
+                      vFwd = Math.abs(vFwd) <= dec ? 0 : vFwd - Math.sign(vFwd) * dec;
+                      vLat *= Math.exp(-8.0 * safeDt);
+                      st.burnoutRpm = Math.min(1, st.burnoutRpm + safeDt * 1.5);
+                      const spinRate = (19 + st.burnoutRpm * 27) * safeDt;
                       for (let i = 0; i < rearWheels.length; i++) {
                           rearWheels[i].rotation.x += spinRate;
                       }
@@ -1292,78 +1781,167 @@ export function registerEnterableVehicle(
                   } else {
                       st.burnoutRpm = Math.max(0, st.burnoutRpm - safeDt * 2.5);
                       if (handbrake && !wantDrift) {
-                          const decel = 25.0 * safeDt;
-                          st.speed =
-                              Math.abs(st.speed) <= decel
-                                  ? 0
-                                  : st.speed - Math.sign(st.speed) * decel;
-                          if (Math.abs(st.speed) > 4.0) laySkidMarks(safeDt);
+                          brakingNow = true;
+                          const dec = 27.0 * safeDt;
+                          longAccel = vFwd > 0.2 ? -25.0 : vFwd < -0.2 ? 25.0 : 0;
+                          vFwd = Math.abs(vFwd) <= dec ? 0 : vFwd - Math.sign(vFwd) * dec;
+                          if (Math.abs(vFwd) > 4.0) laySkidMarks(safeDt);
                       } else if (wantDrift) {
-                          // Smooth handbrake drift slows gently while kicking the tail out!
-                          st.speed = Math.max(4.5, st.speed - (handbrake ? 5.5 : 1.8) * safeDt);
+                          brakingNow = true;
+                          vFwd = Math.max(5.0, vFwd - 2.8 * safeDt);
+                          longAccel = -2.8;
                           emitBurnoutSmoke(safeDt, 0.72);
                           laySkidMarks(safeDt);
-                      } else if (gas > 0.05) {
-                          if (st.speed < -0.3) {
-                              st.speed = Math.min(0, st.speed + 20.0 * safeDt);
+                      } else if (gas > 0.04) {
+                          if (vFwd < -0.25) {
+                              brakingNow = true;
+                              longAccel = 25.0;
+                              vFwd = Math.min(0, vFwd + 25.0 * safeDt);
                           } else {
-                              st.speed = Math.min(maxFwd, st.speed + 11.8 * hpFactor * gas * safeDt);
+                              // Smooth punchy launch torque curve tapering gently near top speed
+                              const shiftMul = st.shiftTimer > 0 ? 0.58 : 1.0;
+                              const speedFrac = Math.min(1, vFwd / maxFwd);
+                              const torqueFactor = 1.28 - 0.68 * Math.pow(speedFrac, 1.15);
+                              longAccel = baseAccel * effGas * torqueFactor * shiftMul;
+                              vFwd = Math.min(maxFwd, vFwd + longAccel * safeDt);
                           }
-                      } else if (rev > 0.05) {
-                          if (st.speed > 0.3) {
-                              st.speed = Math.max(0, st.speed - 21.0 * safeDt);
+                      } else if (rev > 0.04) {
+                          if (vFwd > 0.25) {
+                              brakingNow = true;
+                              longAccel = -26.0;
+                              vFwd = Math.max(0, vFwd - 26.0 * safeDt);
                           } else {
-                              st.speed = Math.max(-10.0, st.speed - 11.5 * rev * safeDt);
+                              longAccel = -13.5 * effRev;
+                              vFwd = Math.max(-12.5, vFwd + longAccel * safeDt);
                           }
                       } else {
-                          const drag = (st.outOfFuel ? 3.2 : 2.3) * safeDt;
-                          st.speed =
-                              Math.abs(st.speed) <= drag
-                                  ? 0
-                                  : st.speed - Math.sign(st.speed) * drag;
+                          const surfDrag = st.surface === 'offroad' ? 2.8 : st.surface === 'gravel' ? 2.2 : 1.45;
+                          const aeroDrag = 0.01 * vFwd * Math.abs(vFwd);
+                          const totalDrag = (surfDrag + (st.outOfFuel ? 1.5 : 0) + Math.abs(aeroDrag)) * safeDt;
+                          longAccel = vFwd > 0.1 ? -surfDrag : vFwd < -0.1 ? surfDrag : 0;
+                          vFwd = Math.abs(vFwd) <= totalDrag ? 0 : vFwd - Math.sign(vFwd) * totalDrag;
                       }
                   }
 
-                  // Smooth progressive steering input (responsive & nimble without twitchiness!)
+                  st.braking = brakingNow;
+                  st.reversing = !isBurnout && st.gear === 'R' && !brakingNow;
+                  syncBrakesAndReverse(st.braking, st.reversing);
+
+                  // Crisp turn-in & fast return-to-center steering response
+                  const steerRate = Math.abs(steerInput) < Math.abs(st.smoothSteer ?? 0) ? 16.0 : 12.5;
                   st.smoothSteer =
                       (st.smoothSteer ?? 0) +
-                      (steerInput - (st.smoothSteer ?? 0)) * (1 - Math.exp(-9.5 * safeDt));
+                      (steerInput - (st.smoothSteer ?? 0)) * (1 - Math.exp(-steerRate * safeDt));
                   const effSteer = st.smoothSteer;
+                  const targetWheelSteer = -effSteer * 0.56;
+                  st.wheelSteerAngle =
+                      (st.wheelSteerAngle ?? 0) +
+                      (targetWheelSteer - (st.wheelSteerAngle ?? 0)) * (1 - Math.exp(-15.0 * safeDt));
 
-                  // Drift slip angle + dynamic chassis cornering body roll + live steering wheel rotation
-                  const targetDrift = wantDrift ? effSteer * 0.38 : 0;
-                  st.driftAngle += (targetDrift - st.driftAngle) * (1 - Math.exp(-7.5 * safeDt));
-                  const targetRoll =
-                      Math.abs(st.speed) > 1.5
-                          ? -effSteer * Math.min(0.065, (Math.abs(st.speed) / 22) * 0.055)
-                          : 0;
-                  st.bodyRoll += (targetRoll - st.bodyRoll) * (1 - Math.exp(-9 * safeDt));
-                  const targetSteerAngle = -effSteer * 1.25;
-                  st.steerAngle = (st.steerAngle ?? 0) + (targetSteerAngle - (st.steerAngle ?? 0)) * (1 - Math.exp(-12 * safeDt));
+                  const targetSteerWheel = -effSteer * 1.45;
+                  st.steerAngle =
+                      (st.steerAngle ?? 0) +
+                      (targetSteerWheel - (st.steerAngle ?? 0)) * (1 - Math.exp(-15.0 * safeDt));
                   if (vehicleGroup.userData.steeringWheel) {
                       vehicleGroup.userData.steeringWheel.rotation.z = st.steerAngle;
                   }
 
-                  // Tight, responsive GTA Vice City turning radius (nimble in town, steady on highway!)
-                  if (Math.abs(st.speed) > 0.15 && Math.abs(effSteer) > 0.01) {
-                      const lowSpeedRamp = Math.min(1, Math.abs(st.speed) / 2.6);
-                      const highSpeedCalm = 1.0 - Math.min(0.18, (Math.abs(st.speed) / 28) * 0.18);
-                      const driftBoost = wantDrift ? 1.32 : 1.0;
-                      const dirSign = st.speed >= 0 ? 1 : -1;
-                      const nextRotY =
-                          st.rotY - effSteer * 1.55 * lowSpeedRamp * highSpeedCalm * driftBoost * dirSign * safeDt;
+                  // Realistic speed-sensitive bicycle steering yaw + true lateral tire slip
+                  let yawRate = 0;
+                  if (Math.abs(vFwd) > 0.12 && Math.abs(effSteer) > 0.01) {
+                      const lowSpeedRamp = Math.min(1, Math.abs(vFwd) / 1.9);
+                      const highSpeedCalm = 1.0 - Math.min(0.42, (Math.abs(vFwd) / maxFwd) * 0.42);
+                      const driftBoost = wantDrift ? 1.42 : 1.0;
+                      const steerAuthority = isTruck ? 1.88 : 2.08;
+                      const dirSign = vFwd >= 0 ? 1 : -1;
+                      yawRate = -effSteer * steerAuthority * lowSpeedRamp * highSpeedCalm * driftBoost * dirSign;
+                      const nextRotY = st.rotY + yawRate * safeDt;
                       if (!checkCarFootprint(st.x, st.z, st.y, nextRotY, controller)) {
                           st.rotY = nextRotY;
+                      } else {
+                          yawRate = 0;
                       }
                   }
+                  st.yawRate = yawRate;
 
-                  integrateVehicleMotion(safeDt, controller);
+                  // Lateral tire grip depends on surface and handbrake slip
+                  const baseGrip =
+                      wantDrift ? 2.4 :
+                      st.surface === 'offroad' ? 5.6 :
+                      st.surface === 'gravel' ? 7.2 :
+                      isTruck ? 9.4 : 10.8;
+                  // Turning induces mild real centrifugal lateral slip velocity; tires bite smoothly
+                  const cornerSlipForce = vFwd * yawRate * (wantDrift ? 0.48 : 0.12);
+                  vLat += cornerSlipForce * safeDt;
+                  vLat *= Math.exp(-baseGrip * safeDt);
+                  if (Math.abs(vLat) < 0.02) vLat = 0;
+                  st.vLat = vLat;
+                  st.speed = vFwd;
+                  st.driftAngle = Math.atan2(vLat, Math.max(2.5, Math.abs(vFwd)));
+
+                  // Reconstruct new world velocity after heading rotated!
+                  const nSin = Math.sin(st.rotY);
+                  const nCos = Math.cos(st.rotY);
+                  st.vx = vFwd * nSin + vLat * nCos;
+                  st.vz = vFwd * nCos - vLat * nSin;
+
+                  // Surface gravel/offroad dust & asphalt cornering screech!
+                  const absSlip = Math.abs(vLat);
+                  if ((absSlip > 2.2 || (st.surface !== 'asphalt' && absFwd > 7.5 && gas > 0.3)) && !wantDrift && !isBurnout) {
+                      smokeEmitTimer -= safeDt;
+                      if (smokeEmitTimer <= 0) {
+                          smokeEmitTimer = st.surface === 'asphalt' ? 0.09 : 0.12;
+                          const dustCol = st.surface === 'offroad' ? 0x6b5c47 : 0x8f8370;
+                          for (const side of [-1, 1]) {
+                              spawnSmokePuff(
+                                  side * halfTrack,
+                                  0.18,
+                                  rearZ - 0.2,
+                                  side * 0.25,
+                                  0.65,
+                                  -1.0,
+                                  st.surface === 'asphalt' ? 0xd8dce0 : dustCol,
+                                  st.surface === 'asphalt' ? 0.32 : 0.38,
+                                  0.65,
+                                  0.45
+                              );
+                          }
+                      }
+                      if (st.surface === 'asphalt' && absSlip > 2.5) laySkidMarks(safeDt);
+                  }
+
+                  // Compute sprung chassis forces: acceleration squats (-X rot), braking dives (+X rot), cornering rolls!
+                  const targetPitchForce = Math.max(
+                      -0.055,
+                      Math.min(0.065, -longAccel * 0.0022 + (brakingNow && absFwd > 1.0 ? 0.028 : 0))
+                  );
+                  const latAccel = vFwd * (-yawRate) + vLat * 2.4;
+                  const rollGain = isTruck ? 0.0046 : 0.0036;
+                  const targetRollForce = Math.max(-0.075, Math.min(0.075, -latAccel * rollGain));
+                  const idleBuzz = st.outOfFuel ? 0 : Math.sin(performance.now() * 0.075) * 0.0014 * (0.4 + 0.6 * (1 - Math.min(1, absFwd / 10)));
+
+                  const slipSound = isBurnout
+                      ? st.burnoutRpm
+                      : wantDrift
+                        ? 0.8
+                        : Math.max(0, (absSlip - 1.4) / 5.0);
+                  if (!st.outOfFuel) {
+                      updateCarAudio(st.rpm, Math.max(gas, rev), slipSound, st.surface !== 'asphalt');
+                  } else {
+                      stopCarAudio();
+                  }
+
+                  integrateVehicleMotion(safeDt, controller, targetPitchForce, targetRollForce, idleBuzz);
               },
           }
         : null;
 
     // Per-car toggleable Headlights, Taillights, Dome Light & Backlit Dashboard controller!
     const lightMats = vehicleGroup.userData.lightMats;
+    const _beamPose = {
+        origin: new THREE.Vector3(),
+        target: new THREE.Vector3(),
+    };
     const vehicleLights = {
         isOn() {
             return !!lightMats?.lightsOn;
@@ -1393,10 +1971,9 @@ export function registerEnterableVehicle(
             const cRotY = driveState ? driveState.rotY : rotY;
             const sinR = Math.sin(cRotY);
             const cosR = Math.cos(cRotY);
-            return {
-                origin: new THREE.Vector3(cx + sinR * (frontZ + 0.95), cy + 0.88, cz + cosR * (frontZ + 0.95)),
-                target: new THREE.Vector3(cx + sinR * (frontZ + 22), cy + 0.15, cz + cosR * (frontZ + 22)),
-            };
+            _beamPose.origin.set(cx + sinR * (frontZ + 0.95), cy + 0.88, cz + cosR * (frontZ + 0.95));
+            _beamPose.target.set(cx + sinR * (frontZ + 22), cy + 0.15, cz + cosR * (frontZ + 22));
+            return _beamPose;
         },
     };
 
@@ -1465,15 +2042,31 @@ export function registerEnterableVehicle(
             }
         }
 
-        // Unoccupied coasting, engine damage smoke, fire countdown, explosion & smoldering ash!
+        // Unoccupied coasting, suspension settling, engine damage smoke, fire countdown & explosion
         if (driveState) {
-            if (!driveState.drivenThisFrame && !driveState.destroyed && Math.abs(driveState.speed) > 0.01) {
-                const coastDrag = 3.6 * safeDt;
-                driveState.speed =
-                    Math.abs(driveState.speed) <= coastDrag
-                        ? 0
-                        : driveState.speed - Math.sign(driveState.speed) * coastDrag;
-                integrateVehicleMotion(safeDt, null);
+            if (!driveState.drivenThisFrame && !driveState.destroyed) {
+                driveState.idleTimer = (driveState.idleTimer || 0) + safeDt;
+                if (driveState.idleTimer > 0.15) {
+                    stopCarAudio();
+                    if (driveState.braking || driveState.reversing) {
+                        driveState.braking = false;
+                        driveState.reversing = false;
+                        syncBrakesAndReverse(false, false);
+                    }
+                }
+                if (Math.abs(driveState.speed) > 0.02 || Math.hypot(driveState.vx, driveState.vz) > 0.02 ||
+                    Math.abs(driveState.suspPitch) > 0.001 || Math.abs(driveState.suspRoll) > 0.001 || Math.abs(driveState.suspHeave) > 0.001) {
+                    const coastDecay = Math.exp(-2.2 * safeDt);
+                    driveState.vx *= coastDecay;
+                    driveState.vz *= coastDecay;
+                    driveState.speed *= coastDecay;
+                    if (Math.hypot(driveState.vx, driveState.vz) < 0.05) {
+                        driveState.vx = 0;
+                        driveState.vz = 0;
+                        driveState.speed = 0;
+                    }
+                    integrateVehicleMotion(safeDt, null, 0, 0, 0);
+                }
             }
             driveState.drivenThisFrame = false;
 

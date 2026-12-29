@@ -136,16 +136,16 @@ export function buildTownLandmarks(textures) {
     roughness: 0.96,
   });
   const windowMat = new THREE.MeshStandardMaterial({
-    color: 0x263138,
+    color: 0x2a3033,
     emissive: 0xffb85c,
-    emissiveIntensity: 0.08,
+    emissiveIntensity: 0.12,
     roughness: 0.18,
-    metalness: 0.25,
+    metalness: 0.22,
   });
   const glassHouseMat = new THREE.MeshStandardMaterial({
-    color: 0xaac4b8,
+    color: 0xb2c0ba,
     roughness: 0.18,
-    metalness: 0.1,
+    metalness: 0.12,
     transparent: true,
     opacity: 0.58,
   });
@@ -261,7 +261,7 @@ export function buildTownLandmarks(textures) {
       doors.push(...gasBar.doors);
       floorZones.push(...gasBar.floorZones);
       if (gasBar.warmLightAnchor) warmLightAnchors.push(gasBar.warmLightAnchor);
-      if (gasBar.update) updatables.push((dt) => gasBar.update(dt));
+      if (gasBar.update) updatables.push((dt, timeMode) => gasBar.update(dt, timeMode));
       continue;
     } else if (lm.kind === 'barn') {
       // Exact Enterable FROM Series Barn & Livestock Paddock
@@ -271,7 +271,7 @@ export function buildTownLandmarks(textures) {
       doors.push(...barn.doors);
       floorZones.push(...barn.floorZones);
       if (barn.warmLightAnchor) warmLightAnchors.push(barn.warmLightAnchor);
-      if (barn.update) updatables.push((dt) => barn.update(dt));
+      if (barn.update) updatables.push((dt, timeMode) => barn.update(dt, timeMode));
       continue;
     } else if (lm.kind === 'clinic') {
       // AAA Blender Clinic (Elementary/High School + Auditorium Ward + Underground Basement + Ambulance #45)

@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 import { getTerrainHeight } from './terrain.js';
+import { buildSedan } from './vehicles.js';
+import { PlayerCharacter } from './playerCharacter.js';
 
 /**
  * Hands-Free Cinematic Opening Cutscene ("The Fallen Tree -> Welcome to Fromville"):
- * 1. Player's car drives straight down the dense pine-walled forest highway (no way off the road)
- * 2. Brakes sharply in front of the massive Fallen Tree while black crows circle in the sky
- * 3. Reverses & turns around in the opposite direction
+ * Uses the exact same sculpted blue Crown Victoria Sedan (`vehicles_kit.glb`) WITH the
+ * articulated `PlayerCharacter` inside driving down a detailed Route 45 pine corridor:
+ * 1. Drives smoothly down the forest highway with glowing headlights & spinning detailed wheels
+ * 2. Brakes sharply (headlights & red brake lights illuminating) before the detailed Fallen Tree
+ * 3. Turns the front wheels & steering wheel to turn around in the opposite direction
  * 4. Sweeps dramatically into Town with "WELCOME TO FROMVILLE" title reveal, then hands control to player.
  */
 export class ArrivalCutscene {
@@ -29,164 +33,365 @@ export class ArrivalCutscene {
     this._bindSkipButton();
   }
 
+  _buildDetailedPine(trunkGeo, trunkMat, tierGeos, leafMats, seed) {
+    const tree = new THREE.Group();
+    const scale = 0.88 + ((seed * 17) % 10) * 0.048;
+    tree.scale.set(scale, scale * (0.94 + ((seed * 7) % 10) * 0.025), scale);
+
+    const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+    trunk.position.y = 3.2;
+    trunk.castShadow = true;
+    trunk.receiveShadow = true;
+    tree.add(trunk);
+
+    const lMat = leafMats[seed % leafMats.length];
+    const heights = [4.9, 7.1, 9.2, 11.1];
+    for (let i = 0; i < tierGeos.length; i++) {
+      const bough = new THREE.Mesh(tierGeos[i], lMat);
+      bough.position.y = heights[i];
+      bough.rotation.y = (seed * 1.3 + i * 0.85) % (Math.PI * 2);
+      bough.castShadow = i < 2;
+      bough.receiveShadow = true;
+      tree.add(bough);
+    }
+    return tree;
+  }
+
+  _buildHighwaySign(x, z, y) {
+    const signGroup = new THREE.Group();
+    signGroup.position.set(x, y, z);
+    // Face approaching traffic (-Z toward +Z camera in Act 1!)
+    signGroup.rotation.y = Math.PI + 0.14;
+
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x453a30, roughness: 0.92 });
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 2.75, 0.11), postMat);
+    post.position.y = 1.37;
+    post.castShadow = true;
+    signGroup.add(post);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 192;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#b98d2d';
+    ctx.fillRect(0, 0, 256, 192);
+    ctx.strokeStyle = '#181816';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(10, 10, 236, 172);
+    ctx.fillStyle = '#181816';
+    ctx.font = 'bold 42px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ROUTE 45', 128, 82);
+    ctx.font = 'bold 34px sans-serif';
+    ctx.fillText('SLOW', 128, 138);
+    ctx.fillStyle = 'rgba(30, 26, 20, 0.22)';
+    ctx.fillRect(0, 0, 256, 24);
+    ctx.fillRect(0, 160, 256, 32);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const plate = new THREE.Mesh(
+      new THREE.BoxGeometry(1.05, 0.78, 0.05),
+      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.88, metalness: 0.04 })
+    );
+    plate.position.set(0, 2.42, 0.06);
+    plate.castShadow = true;
+    signGroup.add(plate);
+    return signGroup;
+  }
+
   _buildCutsceneActors() {
-    // 0. Crisp Asphalt Forest Highway with Double Yellow Center Lines (z = -312 .. -234)
-    const roadMat = new THREE.MeshStandardMaterial({ color: 0x2a2e30, roughness: 0.88 });
-    const yellowMat = new THREE.MeshStandardMaterial({ color: 0xdca834, roughness: 0.65 });
-    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xd8dce0, roughness: 0.7 });
+    // Shared exact road surface sampler so the slab, shoulders, stripes, AND car tires
+    // stay 100% locked on the highway surface with zero sinking, floating, or slope clipping!
     const segLen = 6;
-    for (let z = -312; z <= -234; z += segLen) {
+    const roadStartZ = -312;
+    const roadEndZ = -234;
+    this._sampleRoadY = (z) => {
+      const clampedZ = Math.max(roadStartZ, Math.min(roadEndZ, z));
+      const idx = Math.floor((clampedZ - roadStartZ) / segLen);
+      const z0 = roadStartZ + idx * segLen;
+      const z1 = z0 + segLen;
+      const t = Math.max(0, Math.min(1, (clampedZ - z0) / segLen));
+      const y0 = getTerrainHeight(-108, z0) + 0.25;
+      const y1 = getTerrainHeight(-108, z1) + 0.25;
+      return y0 + (y1 - y0) * t;
+    };
+
+    // 0. Detailed Asphalt Forest Highway w/ Gravel Shoulders, Stripes & Reflective Guard Posts
+    const roadMat = new THREE.MeshStandardMaterial({
+      color: 0x252a2e,
+      roughness: 0.84,
+      metalness: 0.04,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const shoulderMat = new THREE.MeshStandardMaterial({
+      color: 0x4b4439,
+      roughness: 0.96,
+      polygonOffset: true,
+      polygonOffsetFactor: 0,
+      polygonOffsetUnits: -1,
+    });
+    const yellowMat = new THREE.MeshStandardMaterial({
+      color: 0xe2b13c,
+      roughness: 0.62,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const whiteMat = new THREE.MeshStandardMaterial({
+      color: 0xd8dde2,
+      roughness: 0.68,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x3f3327, roughness: 0.92 });
+    const reflectorMat = new THREE.MeshStandardMaterial({
+      color: 0xffd27a,
+      emissive: 0xff9b28,
+      emissiveIntensity: 1.4,
+      roughness: 0.3,
+    });
+
+    const slabGeo = new THREE.BoxGeometry(9.6, 0.18, segLen + 0.65);
+    const shoulderGeo = new THREE.BoxGeometry(2.2, 0.15, segLen + 0.65);
+    const yLineGeo = new THREE.BoxGeometry(0.11, 0.015, segLen + 0.25);
+    const wLineGeo = new THREE.BoxGeometry(0.12, 0.015, segLen + 0.25);
+    const guardPostGeo = new THREE.BoxGeometry(0.14, 0.92, 0.14);
+    const reflectorGeo = new THREE.BoxGeometry(0.08, 0.14, 0.04);
+
+    for (let z = roadStartZ; z < roadEndZ; z += segLen) {
       const y0 = getTerrainHeight(-108, z);
       const y1 = getTerrainHeight(-108, z + segLen);
-      const midY = (y0 + y1) * 0.5 + 0.14;
+      const topMidY = (y0 + y1) * 0.5 + 0.25;
+      const centerMidY = topMidY - 0.09;
       const slope = Math.atan2(y1 - y0, segLen);
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.18, segLen + 0.4), roadMat);
-      slab.position.set(-108, midY, z + segLen * 0.5);
+      const midZ = z + segLen * 0.5;
+
+      const slab = new THREE.Mesh(slabGeo, roadMat);
+      slab.position.set(-108, centerMidY, midZ);
       slab.rotation.x = -slope;
       slab.receiveShadow = true;
       this.group.add(slab);
 
+      for (const side of [-1, 1]) {
+        const sh = new THREE.Mesh(shoulderGeo, shoulderMat);
+        sh.position.set(-108 + side * 5.8, centerMidY - 0.025, midZ);
+        sh.rotation.x = -slope;
+        sh.receiveShadow = true;
+        this.group.add(sh);
+
+        // Wooden roadside delineator posts with glowing amber reflectors every 6m
+        const gp = new THREE.Mesh(guardPostGeo, postMat);
+        gp.position.set(-108 + side * 6.05, topMidY + 0.36, z + 0.5);
+        gp.castShadow = true;
+        this.group.add(gp);
+
+        const rf = new THREE.Mesh(reflectorGeo, reflectorMat);
+        rf.position.set(-108 + side * 5.96, topMidY + 0.68, z + 0.5);
+        this.group.add(rf);
+      }
+
       for (const ox of [-0.16, 0.16]) {
-        const yLine = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.02, segLen + 0.2), yellowMat);
-        yLine.position.set(-108 + ox, midY + 0.1, z + segLen * 0.5);
+        const yLine = new THREE.Mesh(yLineGeo, yellowMat);
+        yLine.position.set(-108 + ox, topMidY + 0.008, midZ);
         yLine.rotation.x = -slope;
         this.group.add(yLine);
       }
       for (const ox of [-4.2, 4.2]) {
-        const wLine = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, segLen + 0.2), whiteMat);
-        wLine.position.set(-108 + ox, midY + 0.1, z + segLen * 0.5);
+        const wLine = new THREE.Mesh(wLineGeo, whiteMat);
+        wLine.position.set(-108 + ox, topMidY + 0.008, midZ);
         wLine.rotation.x = -slope;
         this.group.add(wLine);
       }
     }
 
-    // 1. Dense impassable pine corridor flanking the North Highway (x = -108, z = -302..-226)
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1d, roughness: 0.96 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x1c3420, roughness: 0.92 });
-    const trunkGeo = new THREE.CylinderGeometry(0.28, 0.42, 5.5, 6);
-    const coneGeo = new THREE.ConeGeometry(2.6, 8.5, 7);
+    // Weathered Route 45 Highway Sign on right shoulder before the Fallen Tree
+    this.group.add(this._buildHighwaySign(-102.2, -264, this._sampleRoadY(-264) - 0.05));
+
+    // 1. Dense Multi-Tiered Nova Scotia Evergreen Forest Corridor (lifted natural pine greens so shadow sides stay rich!)
+    const barkMat = new THREE.MeshStandardMaterial({ color: 0x4b3829, roughness: 0.96 });
+    const leafMats = [
+      new THREE.MeshStandardMaterial({ color: 0x2a4b35, roughness: 0.92 }),
+      new THREE.MeshStandardMaterial({ color: 0x33573d, roughness: 0.94 }),
+      new THREE.MeshStandardMaterial({ color: 0x243f2d, roughness: 0.95 }),
+    ];
+    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.36, 6.4, 7);
+    const tierGeos = [
+      new THREE.ConeGeometry(2.85, 4.4, 8),
+      new THREE.ConeGeometry(2.3, 4.2, 8),
+      new THREE.ConeGeometry(1.72, 3.8, 7),
+      new THREE.ConeGeometry(1.12, 3.4, 7),
+    ];
 
     const corridorGroup = new THREE.Group();
-    for (let z = -308; z <= -246; z += 6.2) {
+    let seed = 1;
+    for (let z = -310; z <= -238; z += 5.4) {
       for (const side of [-1, 1]) {
-        for (let row = 0; row < 2; row++) {
-          const tx = -108 + side * (7.2 + row * 4.6 + ((Math.abs(z * 13 + row * 7) % 10) * 0.14));
-          const tz = z + (row === 1 ? 2.8 : 0);
+        for (let row = 0; row < 3; row++) {
+          seed++;
+          const jitterX = ((seed * 31) % 10) * 0.19;
+          const jitterZ = ((seed * 19) % 10) * 0.24 - 1.2;
+          const tx = -108 + side * (7.9 + row * 4.5 + jitterX);
+          const tz = z + jitterZ;
           const ty = getTerrainHeight(tx, tz);
-          const tree = new THREE.Group();
-          tree.position.set(tx, ty, tz);
-          const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-          trunk.position.y = 2.75;
-          tree.add(trunk);
-          const crown1 = new THREE.Mesh(coneGeo, leafMat);
-          crown1.position.y = 7.4;
-          tree.add(crown1);
-          const crown2 = new THREE.Mesh(coneGeo, leafMat);
-          crown2.scale.set(0.75, 0.72, 0.75);
-          crown2.position.y = 11.2;
-          tree.add(crown2);
-          corridorGroup.add(tree);
+          const pine = this._buildDetailedPine(trunkGeo, barkMat, tierGeos, leafMats, seed);
+          pine.position.set(tx, ty - 0.15, tz);
+          corridorGroup.add(pine);
         }
       }
     }
     this.group.add(corridorGroup);
 
-    // 2. Massive Fallen Tree aligned with world fallen_tree landmark at (-108, -242)
-    const treeY = getTerrainHeight(-108, -242);
+    // 2. Detailed Massive Fallen Pine Tree blocking Route 45 at (-108, -242)
+    const treeY = this._sampleRoadY(-242);
+    const fallenGroup = new THREE.Group();
+    fallenGroup.position.set(-108, treeY, -242);
+
+    const logMat = new THREE.MeshStandardMaterial({ color: 0x453123, roughness: 0.96 });
+    const mossMat = new THREE.MeshStandardMaterial({ color: 0x354629, roughness: 0.96 });
     const fallenLog = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.68, 0.92, 16.5, 10),
-      new THREE.MeshStandardMaterial({ color: 0x433022, roughness: 0.96 })
+      new THREE.CylinderGeometry(0.46, 0.92, 17.5, 12),
+      logMat
     );
     fallenLog.rotation.z = Math.PI / 2;
-    fallenLog.rotation.y = 0.12;
-    fallenLog.position.set(-108, treeY + 0.72, -242);
-    this.group.add(fallenLog);
+    fallenLog.rotation.y = 0.09;
+    fallenLog.position.set(-0.2, 0.62, 0);
+    fallenLog.castShadow = true;
+    fallenLog.receiveShadow = true;
+    fallenGroup.add(fallenLog);
 
-    // Broken branches sticking off the fallen trunk
-    for (const bx of [-3.5, 0.8, 3.8]) {
-      const br = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.12, 0.22, 3.4, 6),
-        trunkMat
-      );
-      br.position.set(-108 + bx, treeY + 1.45, -241.8);
-      br.rotation.set(0.45, 0.2, bx > 0 ? -0.55 : 0.55);
-      this.group.add(br);
-    }
-
-    // 3. Player's Arrival Car (vintage blue-grey sedan with headlights, red brake lights & spinning wheels)
-    this.car = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x2c4764, roughness: 0.42, metalness: 0.35 });
-    const cabinMat = new THREE.MeshStandardMaterial({ color: 0x20354b, roughness: 0.45, metalness: 0.3 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x16222c, roughness: 0.18, metalness: 0.5 });
-    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x151517, roughness: 0.9 });
-    const headLightMat = new THREE.MeshStandardMaterial({
-      color: 0xfff4c8,
-      emissive: 0xffe49c,
-      emissiveIntensity: 3.2,
-    });
-    this.brakeLightMat = new THREE.MeshStandardMaterial({
-      color: 0x991818,
-      emissive: 0xff2218,
-      emissiveIntensity: 0.6,
-    });
-
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.72, 4.6), bodyMat);
-    chassis.position.y = 0.68;
-    chassis.castShadow = true;
-    this.car.add(chassis);
-
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.64, 2.25), cabinMat);
-    cabin.position.set(0, 1.32, -0.2);
-    cabin.castShadow = true;
-    this.car.add(cabin);
-
-    const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.5, 2.3), glassMat);
-    windshield.position.set(0, 1.32, -0.2);
-    this.car.add(windshield);
-
-    // Driver silhouette inside car
-    const driverHead = new THREE.Mesh(
-      new THREE.BoxGeometry(0.24, 0.26, 0.24),
-      new THREE.MeshStandardMaterial({ color: 0x2a2420, roughness: 0.9 })
+    // Splintered upturned root ball & earth clods on the left shoulder
+    const rootBall = new THREE.Group();
+    rootBall.position.set(-8.6, 0.9, 0.72);
+    const dirtCore = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(1.45, 1),
+      new THREE.MeshStandardMaterial({ color: 0x392b1f, roughness: 0.98 })
     );
-    driverHead.position.set(-0.42, 1.34, 0.1);
-    this.car.add(driverHead);
+    dirtCore.scale.set(0.8, 1.15, 1.25);
+    dirtCore.castShadow = true;
+    rootBall.add(dirtCore);
+    for (let r = 0; r < 8; r++) {
+      const root = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.18, 2.3, 6),
+        logMat
+      );
+      const a = (r / 8) * Math.PI * 2;
+      root.position.set(-0.35, Math.sin(a) * 0.9, Math.cos(a) * 0.9);
+      root.rotation.set(Math.cos(a) * 0.65, 0.2, 1.25 + Math.sin(a) * 0.35);
+      root.castShadow = true;
+      rootBall.add(root);
+    }
+    fallenGroup.add(rootBall);
 
-    // Headlights (+Z front) & Brake lights (-Z rear)
-    for (const lx of [-0.68, 0.68]) {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.08), headLightMat);
-      hl.position.set(lx, 0.72, 2.31);
-      this.car.add(hl);
-      const bl = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.08), this.brakeLightMat);
-      bl.position.set(lx, 0.74, -2.31);
-      this.car.add(bl);
+    // Moss patches & jagged snapped branches + evergreen boughs hanging off the fallen trunk
+    const mossPatchGeo = new THREE.BoxGeometry(2.2, 0.14, 0.8);
+    for (const mx of [-4.2, -0.6, 2.8]) {
+      const mp = new THREE.Mesh(mossPatchGeo, mossMat);
+      mp.position.set(mx, 1.18, -0.1);
+      mp.rotation.y = 0.09;
+      fallenGroup.add(mp);
+    }
+    for (const [bx, bz, ry, rz] of [
+      [-4.8, -0.25, 0.3, 0.55],
+      [-1.4, 0.38, -0.4, -0.48],
+      [1.8, -0.3, 0.25, 0.62],
+      [4.5, 0.22, -0.35, -0.52],
+    ]) {
+      const br = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.17, 3.8, 6), logMat);
+      br.position.set(bx, 1.32, bz);
+      br.rotation.set(0.45, ry, rz);
+      br.castShadow = true;
+      fallenGroup.add(br);
+
+      // Angled flat-ish evergreen branch sprigs (not upright traffic cones!)
+      const sprig = new THREE.Mesh(new THREE.ConeGeometry(1.15, 2.2, 6), leafMats[0]);
+      sprig.scale.set(1.15, 0.52, 0.85);
+      sprig.position.set(bx + Math.sin(-rz) * 1.15, 1.48, bz + 0.72);
+      sprig.rotation.set(1.22, ry, rz * 0.6);
+      sprig.castShadow = true;
+      fallenGroup.add(sprig);
     }
 
-    this.wheels = [];
-    const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.26, 12);
-    wheelGeo.rotateZ(Math.PI / 2);
-    for (const [wx, wz] of [[-1.02, 1.4], [1.02, 1.4], [-1.02, -1.42], [1.02, -1.42]]) {
-      const w = new THREE.Mesh(wheelGeo, wheelMat);
-      w.position.set(wx, 0.36, wz);
-      this.car.add(w);
-      this.wheels.push(w);
+    // Scattered rocks & bark debris on the asphalt before the trunk
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x55524c, roughness: 0.94 });
+    for (const [rx, rz, rs] of [
+      [-3.4, -1.8, 0.24], [-1.1, -1.5, 0.18], [1.9, -2.0, 0.28], [3.6, -1.4, 0.2],
+      [-2.2, -2.6, 0.15], [0.8, -2.9, 0.16],
+    ]) {
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rs, 0), rockMat);
+      rock.position.set(rx, rs * 0.6, rz);
+      rock.rotation.set(rx, rz, 0.5);
+      rock.receiveShadow = true;
+      fallenGroup.add(rock);
     }
+    this.group.add(fallenGroup);
+
+    // 3. REAL Sculpted Blue Crown Victoria Sedan (`vehicles_kit.glb`) + Articulated Player Driver Inside!
+    this.car = buildSedan({
+      name: 'ArrivalCutsceneSedan',
+      color: 0x264463,
+      roughness: 0.34,
+      metalness: 0.44,
+    });
+    this.car.rotation.order = 'YXZ';
+    this.wheelAssemblies = this.car.userData.wheelAssemblies || [];
+    this.lightMats = this.car.userData.lightMats || null;
+    if (this.lightMats) {
+      this.lightMats.lightsOn = true;
+      this.lightMats.headlightMat.emissiveIntensity = 3.4;
+      this.lightMats.tailLightMat.emissiveIntensity = 1.4;
+      if (this.lightMats.domeMat) this.lightMats.domeMat.emissiveIntensity = 1.35;
+      if (this.lightMats.dashMat) this.lightMats.dashMat.emissiveIntensity = 1.15;
+    }
+
+    // Attach real PlayerCharacter seated INSIDE the driver's seat gripping the wheel!
+    this.driverChar = new PlayerCharacter();
+    this.driverChar.root.name = 'CutsceneDriverCharacter';
+    this.driverChar.root.traverse((obj) => {
+      obj.userData.dynamic = true;
+    });
+    const driverSeatDef = this.car.userData.seatDefs?.[0] || {
+      label: 'Driver Seat',
+      eyeLocal: new THREE.Vector3(0.42, 1.3, 0.14),
+    };
+    this._driverSeatPos = driverSeatDef.eyeLocal.clone();
+    this.driverChar.setVisible(true);
+    // Parent directly inside the car's sprung chassis so driver moves, pitches, and rolls WITH the car!
+    const driverParent = this.car.userData.chassisGroup || this.car;
+    driverParent.add(this.driverChar.root);
+
+    // Soft warm interior dome glow so the player character is visibly illuminated through the glass!
+    this.cabinLight = new THREE.PointLight(0xffdfb0, 3.6, 4.4, 1.5);
+    this.cabinLight.position.set(0.0, 1.42, 0.15);
+    driverParent.add(this.cabinLight);
+
+    // Real forward headlight SpotLight illuminating the pine highway & Fallen Tree!
+    this.headlightBeam = new THREE.SpotLight(0xfff0d0, 95, 62, Math.PI / 4.8, 0.55, 1.25);
+    this.headlightBeam.position.set(0, 0.85, 2.35);
+    this.headlightTarget = new THREE.Object3D();
+    this.headlightTarget.position.set(0, 0.25, 24);
+    this.headlightBeam.target = this.headlightTarget;
+    driverParent.add(this.headlightBeam, this.headlightTarget);
+
     this.group.add(this.car);
 
     // 4. Flock of 14 Black Crows circling ominous skies above the Fallen Tree
     this.crows = [];
-    const crowMat = new THREE.MeshStandardMaterial({ color: 0x0b0b0e, roughness: 0.85 });
-    const bodyGeo = new THREE.BoxGeometry(0.18, 0.12, 0.42);
-    const wingGeo = new THREE.BoxGeometry(0.42, 0.03, 0.18);
+    const crowMat = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.84 });
+    const bodyGeo = new THREE.BoxGeometry(0.16, 0.11, 0.44);
+    const wingGeo = new THREE.BoxGeometry(0.46, 0.028, 0.17);
     for (let i = 0; i < 14; i++) {
       const bird = new THREE.Group();
       const b = new THREE.Mesh(bodyGeo, crowMat);
       bird.add(b);
       const lw = new THREE.Mesh(wingGeo, crowMat);
-      lw.position.set(-0.24, 0, 0);
+      lw.position.set(-0.25, 0, 0);
       bird.add(lw);
       const rw = new THREE.Mesh(wingGeo, crowMat);
-      rw.position.set(0.24, 0, 0);
+      rw.position.set(0.25, 0, 0);
       bird.add(rw);
       this.group.add(bird);
       this.crows.push({
@@ -207,7 +412,7 @@ export class ArrivalCutscene {
     const isTouch =
       (typeof window !== 'undefined' && 'ontouchstart' in window) ||
       (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) ||
-      (typeof window !== 'undefined' && window.innerWidth <= 820);
+      (typeof window !== 'undefined' && window.innerWidth <= 920);
     const btn = document.getElementById('btn-skip-intro');
     if (btn) {
       btn.textContent = isTouch ? 'Skip Intro ›' : 'Skip Intro [Space] ›';
@@ -245,7 +450,7 @@ export class ArrivalCutscene {
     this.group.visible = true;
     if (this.scene?.fog) {
       this._savedFogDensity = this.scene.fog.density;
-      this.scene.fog.density = 0.0022; // Crisp visibility during arrival cutscene!
+      this.scene.fog.density = 0.0022;
     }
     if (this.controller) {
       this.controller.cutsceneActive = true;
@@ -290,6 +495,39 @@ export class ArrivalCutscene {
     this.onComplete?.();
   }
 
+  _updateCarAndDriver(safeDt, wheelSpinSpeed, steerAmount, braking) {
+    // Update detailed spinning wheels & front steering pivots
+    for (let i = 0; i < this.wheelAssemblies.length; i++) {
+      const wa = this.wheelAssemblies[i];
+      if (wa.spinGroup) wa.spinGroup.rotation.x += wheelSpinSpeed * safeDt;
+      if (wa.isFront && wa.steerPivot) wa.steerPivot.rotation.y = steerAmount * 0.42;
+    }
+    // Turn the interior steering wheel mesh & update the seated PlayerCharacter pose!
+    if (this.car.userData.steeringWheel) {
+      this.car.userData.steeringWheel.rotation.z = steerAmount * 1.25;
+    }
+    this.driverChar.update(safeDt, {
+      x: 0,
+      footY: 0,
+      z: 0,
+      yaw: Math.PI, // Car faces +Z, PlayerCharacter forward is -Z -> PI aligns driver forward!
+      pitch: -0.02,
+      moveSpeed: 0,
+      sprinting: false,
+      verticalSpeed: 0,
+      seated: true,
+      seatLabel: 'Driver Seat',
+      seatForwardYaw: Math.PI,
+      seatEyePos: this._driverSeatPos,
+      steerAngle: steerAmount * 1.25,
+      bodyRoll: steerAmount * 0.035,
+    });
+    if (this.lightMats) {
+      this.lightMats.tailLightMat.emissiveIntensity = braking ? 4.4 : 1.4;
+      this.lightMats.headlightMat.emissiveIntensity = 3.4;
+    }
+  }
+
   update(dt) {
     if (!this.active) return false;
     const safeDt = Math.min(0.05, dt);
@@ -315,51 +553,59 @@ export class ArrivalCutscene {
 
     if (this.scene?.fog) this.scene.fog.density = 0.0022;
 
+    const placeCarOnRoad = (carX, carZ, yaw, brakeDip = 0) => {
+      const fwdZ = Math.cos(yaw);
+      const wheelBaseHalf = 1.42;
+      const frontY = this._sampleRoadY(carZ + fwdZ * wheelBaseHalf);
+      const rearY = this._sampleRoadY(carZ - fwdZ * wheelBaseHalf);
+      const centerRoadY = Math.max(this._sampleRoadY(carZ), (frontY + rearY) * 0.5);
+      const pitch = Math.atan2(frontY - rearY, wheelBaseHalf * 2) - brakeDip;
+      this.car.position.set(carX, centerRoadY + 0.018, carZ);
+      this.car.rotation.order = 'YXZ';
+      this.car.rotation.y = yaw;
+      this.car.rotation.x = -pitch;
+      this.car.rotation.z = 0;
+      return centerRoadY + 0.018;
+    };
+
     if (t < 4.2) {
-      // ACT 1: Driving straight down the dense forest highway toward the Fallen Tree
+      // ACT 1: Sleek 3/4 rear-side tracking shot showing sculpted sedan, pine corridor & Fallen Tree ahead!
       const u = t / 4.2;
       const carZ = -300 + u * 46; // -300 -> -254
-      const carY = getTerrainHeight(-108, carZ) + 0.22;
-      this.car.position.set(-108, carY, carZ);
-      this.car.rotation.y = 0; // +Z toward tree
-      this.brakeLightMat.emissiveIntensity = 0.5;
-      for (const w of this.wheels) w.rotation.x += safeDt * 11;
+      const carY = placeCarOnRoad(-108, carZ, 0);
+      this._updateCarAndDriver(safeDt, 11.5, Math.sin(t * 0.6) * 0.05, false);
 
-      this.camera.position.set(-108 + Math.sin(t * 0.45) * 1.1, carY + 3.2, carZ - 8.2);
-      this.camera.lookAt(-108, carY + 1.4, carZ + 22);
+      this.camera.position.set(-104.9 + Math.sin(t * 0.4) * 0.5, carY + 2.45, carZ - 6.8);
+      this.camera.lookAt(-108, carY + 1.25, carZ + 12);
       if (kickerEl) kickerEl.textContent = 'ROUTE 45 · PINE FOREST HIGHWAY';
       if (subEl) subEl.textContent = 'A quiet highway deep in the endless woods…';
     } else if (t < 7.2) {
-      // ACT 2: Car brakes cleanly before the Fallen Tree (stops at -247.5, 5.5m before -242)
+      // ACT 2: Car brakes cleanly before the Fallen Tree — close 3/4 hero shot showing player inside!
       const u = Math.min(1, (t - 4.2) / 1.4);
       const easeOut = 1 - (1 - u) * (1 - u);
       const carZ = -254 + easeOut * 6.5; // stops at -247.5 right before tree at -242
-      const carY = getTerrainHeight(-108, carZ) + 0.22;
-      this.car.position.set(-108, carY, carZ);
-      this.car.rotation.y = 0;
-      this.brakeLightMat.emissiveIntensity = 4.2;
-      for (const w of this.wheels) w.rotation.x += safeDt * 11 * (1 - u);
+      const brakeDip = Math.sin(Math.min(1, (t - 4.2) / 1.2) * Math.PI) * 0.032;
+      const carY = placeCarOnRoad(-108, carZ, 0, brakeDip);
+      this._updateCarAndDriver(safeDt, 11.5 * (1 - u), 0, true);
 
       const lookLift = Math.min(1, Math.max(0, (t - 5.1) / 1.9));
-      this.camera.position.set(-104.2, carY + 2.8 + lookLift * 1.8, carZ - 5.8);
-      this.camera.lookAt(-108, carY + 1.2 + lookLift * 8.5, -242);
+      this.camera.position.set(-103.6, carY + 2.15 + lookLift * 1.4, carZ - 3.6);
+      this.camera.lookAt(-108, carY + 1.22 + lookLift * 5.2, -244.5);
       if (kickerEl) kickerEl.textContent = 'THE FALLEN TREE';
       if (subEl) subEl.textContent = 'A massive fallen tree blocks the road. Crows circle overhead…';
     } else if (t < 10.4) {
-      // ACT 3: Turning around in the opposite direction — trying to leave
+      // ACT 3: Turning around in the opposite direction — driver visibly turns the wheel!
       const u = (t - 7.2) / 3.2;
       const turnPhase = Math.min(1, u * 1.8);
       const yaw = turnPhase * Math.PI; // 0 -> PI (facing -Z away from tree)
       const moveBack = Math.max(0, (u - 0.35) / 0.65);
       const carZ = -247.5 - moveBack * 30.5; // -247.5 -> -278
       const carX = -108 + Math.sin(turnPhase * Math.PI) * 2.0;
-      const carY = getTerrainHeight(carX, carZ) + 0.22;
-      this.car.position.set(carX, carY, carZ);
-      this.car.rotation.y = yaw;
-      this.brakeLightMat.emissiveIntensity = 0.7;
-      for (const w of this.wheels) w.rotation.x += safeDt * 9;
+      const carY = placeCarOnRoad(carX, carZ, yaw);
+      const steerAmt = turnPhase < 1 ? Math.sin(turnPhase * Math.PI) : 0;
+      this._updateCarAndDriver(safeDt, 9.2, steerAmt, false);
 
-      this.camera.position.set(carX + 4.4, carY + 3.6, carZ + 8.5);
+      this.camera.position.set(carX + 4.4, carY + 3.4, carZ + 8.2);
       this.camera.lookAt(carX, carY + 1.3, carZ - 8);
       if (kickerEl) kickerEl.textContent = 'NO WAY BACK';
       if (subEl) subEl.textContent = 'You turn around to find another way out…';

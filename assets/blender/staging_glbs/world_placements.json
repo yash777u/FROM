@@ -1,0 +1,245 @@
+{
+  "staging": [
+    {
+      "glb": "church.glb",
+      "name": "Pending_Church",
+      "collection": "03_Pending_Hero_Buildings",
+      "x": -87,
+      "y": 1.6654423198658508,
+      "z": 51,
+      "rotY": 0,
+      "worldBaked": false
+    },
+    {
+      "glb": "gas_station_bar.glb",
+      "name": "Pending_GasStation_Bar",
+      "collection": "03_Pending_Hero_Buildings",
+      "x": 84,
+      "y": 1.415477672562988,
+      "z": 49,
+      "rotY": -0.32,
+      "worldBaked": false
+    },
+    {
+      "glb": "barn.glb",
+      "name": "Pending_Barn",
+      "collection": "03_Pending_Hero_Buildings",
+      "x": 132,
+      "y": 0.47308049529686297,
+      "z": 92,
+      "rotY": -1.5707963267948966,
+      "worldBaked": false
+    },
+    {
+      "glb": "bus.glb",
+      "name": "Pending_Bus",
+      "collection": "04_Pending_Setpieces_Outbuildings",
+      "x": 1.8,
+      "y": 0.5951702671644399,
+      "z": 92,
+      "rotY": 3.141592653589793,
+      "worldBaked": false
+    },
+    {
+      "glb": "motel_pool.glb",
+      "name": "Pending_MotelPool",
+      "collection": "04_Pending_Setpieces_Outbuildings",
+      "x": -15,
+      "y": 0.5761571540883814,
+      "z": 48,
+      "rotY": 0,
+      "worldBaked": false
+    },
+    {
+      "glb": "car_graveyard.glb",
+      "name": "Pending_CarGraveyard",
+      "collection": "04_Pending_Setpieces_Outbuildings",
+      "x": 148,
+      "y": 8.336464211139722,
+      "z": 185,
+      "rotY": 0,
+      "worldBaked": false
+    },
+    {
+      "glb": "monster_cave.glb",
+      "name": "Pending_MonsterCave",
+      "collection": "05_Underground_and_Water",
+      "x": -112,
+      "y": 4.3694810281309655,
+      "z": 166,
+      "rotY": 0,
+      "worldBaked": false
+    },
+    {
+      "glb": "brundles_lake.glb",
+      "name": "Pending_BrundlesLake",
+      "collection": "05_Underground_and_Water",
+      "x": -14,
+      "y": 8.077288076780523,
+      "z": -222,
+      "rotY": 0,
+      "worldBaked": false
+    },
+    {
+      "glb": "the_box.glb",
+      "name": "Pending_TheBox",
+      "collection": "04_Pending_Setpieces_Outbuildings",
+      "x": 24,
+      "y": 0.5976985539858954,
+      "z": 72,
+      "rotY": 0,
+      "worldBaked": false
+    },
+    {
+      "glb": "outbuildings_landmarks.glb",
+      "name": "Pending_Outbuildings_Landmarks",
+      "collection": "04_Pending_Setpieces_Outbuildings",
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "rotY": 0,
+      "worldBaked": true
+    },
+    {
+      "glb": "underground_tunnels.glb",
+      "name": "Pending_Underground_Tunnels",
+      "collection": "05_Underground_and_Water",
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "rotY": 0,
+      "worldBaked": true
+    },
+    {
+      "glb": "terrain_roads.glb",
+      "name": "World_Terrain_And_Roads",
+      "collection": "06_Terrain_Roads_Forest",
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "rotY": 0,
+      "worldBaked": true
+    },
+    {
+      "glb": "forest_foliage.glb",
+      "name": "World_Forest_And_Foliage",
+      "collection": "06_Terrain_Roads_Forest",
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "rotY": 0,
+      "worldBaked": true
+    },
+    {
+      "glb": "gameplay_props.glb",
+      "name": "World_Talismans_Weapons",
+      "collection": "07_Gameplay_Props",
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "rotY": 0,
+      "worldBaked": true
+    }
+  ],
+  "aaa": [
+    {
+      "glbAbs": "/home/yogesh/Videos/FROM/public/models/colony_house.glb",
+      "name": "AAA_Colony_House",
+      "collection": "01_AAA_Migrated_Buildings",
+      "x": -44,
+      "y": 14.21108945972457,
+      "z": -144,
+      "rotY": 0
+    },
+    {
+      "glbAbs": "/home/yogesh/Videos/FROM/public/models/clinic.glb",
+      "name": "AAA_Clinic_Schoolhouse",
+      "collection": "01_AAA_Migrated_Buildings",
+      "x": 108,
+      "y": 17.14480500478699,
+      "z": -102,
+      "rotY": -1.35
+    },
+    {
+      "glbAbs": "/home/yogesh/Videos/FROM/public/models/town_house.glb",
+      "name": "AAA_grey_house",
+      "collection": "01_AAA_Migrated_Buildings",
+      "x": -64,
+      "y": 0.9067202100889691,
+      "z": 48,
+      "rotY": 0
+    },
+    {
+      "glbAbs": "/home/yogesh/Videos/FROM/public/models/town_house.glb",
+      "name": "AAA_blue_house",
+      "collection": "01_AAA_Migrated_Buildings",
+      "x": -41,
+      "y": 0.6338883549438658,
+      "z": 48,
+      "rotY": 0
+    },
+    {
+      "glbAbs": "/home/yogesh/Videos/FROM/public/models/town_house.glb",
+      "name": "AAA_liu_house",
+      "collection": "01_AAA_Migrated_Buildings",
+      "x": 24,
+      "y": 0.6234641141222061,
+      "z": 47,
+      "rotY": 0
+    },
+    {
+      "glbAbs": "/home/yogesh/Videos/FROM/public/models/town_house.glb",
+      "name": "AAA_sara_house",
+      "collection": "01_AAA_Migrated_Buildings",
+      "x": -80,
+      "y": 1.2419558046975765,
+      "z": 86,
+      "rotY": 3.141592653589793
+    },
+    {
+      "glbAbs": "/home/yogesh/Videos/FROM/public/models/diner.glb",
+      "name": "AAA_TianChen_Diner",
+      "collection": "01_AAA_Migrated_Buildings",
+      "x": -54,
+      "y": 0.7375000963493239,
+      "z": 84,
+      "rotY": 3.141592653589793
+    },
+    {
+      "glbAbs": "/home/yogesh/Videos/FROM/public/models/town_house.glb",
+      "name": "AAA_matthews_house",
+      "collection": "01_AAA_Migrated_Buildings",
+      "x": -26,
+      "y": 0.6065980831938779,
+      "z": 86,
+      "rotY": 3.141592653589793
+    },
+    {
+      "glbAbs": "/home/yogesh/Videos/FROM/public/models/post_office.glb",
+      "name": "AAA_Post_Office",
+      "collection": "01_AAA_Migrated_Buildings",
+      "x": 32,
+      "y": 0.5828012162130481,
+      "z": 86,
+      "rotY": 3.141592653589793
+    },
+    {
+      "glbAbs": "/home/yogesh/Videos/FROM/public/models/vehicles_kit.glb",
+      "name": "AAA_Vehicles_Kit_Reference",
+      "collection": "02_AAA_Vehicles_and_Characters",
+      "x": -32,
+      "y": 13.07705049906291,
+      "z": -120.5,
+      "rotY": 0.42
+    },
+    {
+      "glbAbs": "/home/yogesh/Videos/FROM/public/models/characters_kit.glb",
+      "name": "AAA_Characters_Kit_Reference",
+      "collection": "02_AAA_Vehicles_and_Characters",
+      "x": 4,
+      "y": 0.7734653857707716,
+      "z": 66,
+      "rotY": 0
+    }
+  ]
+}

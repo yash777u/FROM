@@ -81,10 +81,35 @@ export class PlayerController {
     this.mouseDragging = false;
     this.lastPointer = { x: 0, y: 0 };
     this.lookTouchId = null;
+    this.lookVelYaw = 0;
+    this.lookVelPitch = 0;
     this.aerialTouches = new Map();
     this.prevPinchDist = 0;
     this._activeVehPointers = new Map();
     this._tmpVehWorldPos = new THREE.Vector3();
+    this._tmpDir = new THREE.Vector3();
+    this._joyKnobEl = null;
+    this._hudCache = null;
+    this._lastHudState = {
+      hp: -1,
+      hpDead: null,
+      stam: -1,
+      exhausted: null,
+    };
+    this._lastVehState = {
+      isSeated: null,
+      isDriver: null,
+      isPassenger: null,
+      lightsOn: null,
+      kmh: -1,
+      gear: '',
+      fuel: -1,
+      outOfFuel: null,
+      hp: -1,
+      onFire: null,
+      fireSec: -1,
+      destroyed: null,
+    };
 
     // Player-attached flashlight + warm interior car cabin dome light (always visible=true so zero shader recompile!)
     this.flashlightOn = false;
@@ -126,40 +151,83 @@ export class PlayerController {
     this.character.setVisible(showChar);
   }
 
+  _getHudCache() {
+    if (!this._hudCache && typeof document !== 'undefined') {
+      this._hudCache = {
+        hpFill: document.getElementById('player-hp-fill'),
+        hpText: document.getElementById('player-hp-text'),
+        mobFill: document.getElementById('mobile-hp-fill'),
+        mobText: document.getElementById('mobile-hp-text'),
+        sFill: document.getElementById('player-stam-fill'),
+        sText: document.getElementById('player-stam-text'),
+        vehHud: document.getElementById('vehicle-hud'),
+        vehSpeed: document.getElementById('veh-speed'),
+        vehGear: document.getElementById('veh-gear'),
+        vehFuelFill: document.getElementById('veh-fuel-fill'),
+        vehFuelText: document.getElementById('veh-fuel-text'),
+        vehHpFill: document.getElementById('veh-hp-fill'),
+        vehHpText: document.getElementById('veh-hp-text'),
+        vehLightsBtn: document.getElementById('veh-btn-lights'),
+      };
+    }
+    return this._hudCache;
+  }
+
+  _haptic(ms = 10) {
+    if (!this.isTouchDevice) return;
+    try {
+      navigator.vibrate?.(ms);
+    } catch (_) {}
+  }
+
   _updateHealthHUD() {
-    const fill = document.getElementById('player-hp-fill');
-    const text = document.getElementById('player-hp-text');
-    const mobFill = document.getElementById('mobile-hp-fill');
-    const mobText = document.getElementById('mobile-hp-text');
-    const pct = Math.max(0, Math.min(100, (this.health / this.maxHealth) * 100));
-    const hpColor =
-      pct <= 0 ? '#7a1614' : pct < 30 ? '#e0483e' : pct < 60 ? '#e8a848' : '#4ec978';
-    if (fill) {
-      fill.style.width = `${pct.toFixed(1)}%`;
-      fill.style.background = hpColor;
-    }
-    if (text) {
-      text.textContent = this.isDead ? 'DEAD' : `HP ${Math.ceil(this.health)}`;
-      text.classList.toggle('low', pct < 35);
-    }
-    if (mobFill) {
-      mobFill.style.width = `${pct.toFixed(1)}%`;
-      mobFill.style.background = hpColor;
-    }
-    if (mobText) {
-      mobText.textContent = this.isDead ? '0' : `${Math.ceil(this.health)}`;
-      mobText.classList.toggle('low', pct < 35);
-    }
-    const sFill = document.getElementById('player-stam-fill');
-    const sText = document.getElementById('player-stam-text');
+    const cache = this._getHudCache();
+    if (!cache) return;
+    const hpPct = Math.max(0, Math.min(100, (this.health / this.maxHealth) * 100));
+    const hpKey = Math.ceil(this.health);
     const sPct = Math.max(0, Math.min(100, (this.stamina / this.maxStamina) * 100));
-    if (sFill) {
-      sFill.style.width = `${sPct.toFixed(1)}%`;
-      sFill.style.background = this.exhausted ? '#e0643e' : sPct < 28 ? '#e89648' : '#e8c45a';
+    const stamKey = Math.ceil(sPct);
+    const last = this._lastHudState;
+
+    if (hpKey !== last.hp || this.isDead !== last.hpDead) {
+      last.hp = hpKey;
+      last.hpDead = this.isDead;
+      const hpColor =
+        hpPct <= 0 ? '#7a1614' : hpPct < 30 ? '#e0483e' : hpPct < 60 ? '#e8a848' : '#4ec978';
+      const hpW = `${hpPct.toFixed(0)}%`;
+      if (cache.hpFill) {
+        cache.hpFill.style.width = hpW;
+        cache.hpFill.style.background = hpColor;
+      }
+      if (cache.hpText) {
+        cache.hpText.textContent = this.isDead ? 'DEAD' : `HP ${hpKey}`;
+        cache.hpText.classList.toggle('low', hpPct < 35);
+      }
+      if (cache.mobFill) {
+        cache.mobFill.style.width = hpW;
+        cache.mobFill.style.background = hpColor;
+      }
+      if (cache.mobText) {
+        cache.mobText.textContent = this.isDead ? '0' : `${hpKey}`;
+        cache.mobText.classList.toggle('low', hpPct < 35);
+      }
     }
-    if (sText) {
-      sText.textContent = this.exhausted ? 'WINDED!' : `STAMINA ${Math.ceil(sPct)}%`;
-      sText.classList.toggle('low', this.exhausted || sPct < 28);
+
+    if (stamKey !== last.stam || this.exhausted !== last.exhausted) {
+      last.stam = stamKey;
+      last.exhausted = this.exhausted;
+      if (cache.sFill) {
+        cache.sFill.style.width = `${stamKey}%`;
+        cache.sFill.style.background = this.exhausted
+          ? '#e0643e'
+          : sPct < 28
+            ? '#e89648'
+            : '#e8c45a';
+      }
+      if (cache.sText) {
+        cache.sText.textContent = this.exhausted ? 'WINDED!' : `STAMINA ${stamKey}%`;
+        cache.sText.classList.toggle('low', this.exhausted || sPct < 28);
+      }
     }
   }
 
@@ -301,9 +369,9 @@ export class PlayerController {
           ? 'first'
           : 'third';
     this.viewPerspective = next;
-    // Reset pitch to level windshield horizon when switching into 1st-person inside a car
+    // Reset pitch to level windshield horizon in 1st-person, crisp elevated chase angle in 3rd-person
     if (this.seatedVehicle?.vehicleLights) {
-      this.pitch = next === 'first' ? -0.02 : -0.2;
+      this.pitch = next === 'first' ? -0.02 : -0.165;
       this.yaw = this.seatedVehicle.currentSeat?.forwardYaw ?? this.yaw;
     }
     this._syncCharacterVisibility();
@@ -331,9 +399,14 @@ export class PlayerController {
 
   _resetTouchInputs() {
     this.joy = { x: 0, y: 0, active: false, id: null, cx: 0, cy: 0 };
+    this.lookVelYaw = 0;
+    this.lookVelPitch = 0;
     if (typeof document !== 'undefined') {
-      const joyKnob = document.getElementById('joystick-knob');
-      if (joyKnob) joyKnob.style.transform = 'translate(0px, 0px)';
+      const joyKnob = this._joyKnobEl || document.getElementById('joystick-knob');
+      if (joyKnob) {
+        this._joyKnobEl = joyKnob;
+        joyKnob.style.transform = 'translate3d(0px, 0px, 0px)';
+      }
       for (const id of ['veh-btn-gas', 'veh-btn-rev', 'veh-btn-left', 'veh-btn-right', 'veh-btn-brake']) {
         document.getElementById(id)?.classList.remove('active');
       }
@@ -391,11 +464,11 @@ export class PlayerController {
     this.velY = 0;
     this.grounded = true;
     this.yaw = seat.forwardYaw;
-    // Level windshield horizon in 1st-person cockpit, slightly downward chase angle in 3rd-person!
+    // Level windshield horizon in 1st-person cockpit, clear elevated chase angle in 3rd-person!
     this.pitch = seatState.vehicleLights
       ? this.viewPerspective === 'first'
         ? -0.02
-        : -0.2
+        : -0.165
       : -0.04;
     if (!seatState.vehicleLights) {
       this._smoothCamDist = Math.min(this._smoothCamDist, 1.65);
@@ -436,6 +509,7 @@ export class PlayerController {
       vehWorldZ = this._tmpVehWorldPos.z;
     }
     const vehRotY = drvSt ? drvSt.rotY : (this.seatedVehicle.vehicleGroup?.rotation?.y ?? 0);
+    this.seatedVehicle.vehicleDriver?.onExitDriver?.();
     this.seatedVehicle.vehicleLights?.setInteriorGlow?.(false);
     this.seatedVehicle = null;
     if (typeof document !== 'undefined') {
@@ -619,7 +693,7 @@ export class PlayerController {
 
   getHeadingDegrees() {
     // 0 = North (-Z), 90 = East (+X), 180 = South (+Z), 270 = West (-X)
-    const dir = new THREE.Vector3();
+    const dir = this._tmpDir;
     this.camera.getWorldDirection(dir);
     let deg = (Math.atan2(dir.x, -dir.z) * 180) / Math.PI;
     if (deg < 0) deg += 360;
@@ -870,6 +944,18 @@ export class PlayerController {
     this.canvas.addEventListener('touchend', endAerialTouch);
     this.canvas.addEventListener('touchcancel', endAerialTouch);
 
+    // Prevent iOS Safari pinch-zoom gesture on the UI chrome
+    document.addEventListener(
+      'gesturestart',
+      (e) => e.preventDefault(),
+      { passive: false }
+    );
+    document.addEventListener(
+      'gesturechange',
+      (e) => e.preventDefault(),
+      { passive: false }
+    );
+
     // Mobile Virtual Thumbstick + Look Zone
     this._bindMobileWidgets();
   }
@@ -883,21 +969,24 @@ export class PlayerController {
     const upBtn = document.getElementById('touch-up');
     const downBtn = document.getElementById('touch-down');
     const lightBtn = document.getElementById('touch-light');
+    this._joyKnobEl = joyKnob;
 
-    const maxR = 40;
+    let joyMaxR = 40;
 
     if (joyZone && joyBase && joyKnob) {
       joyZone.addEventListener(
         'touchstart',
         (e) => {
           e.preventDefault();
+          if (this.joy.active) return;
           const t = e.changedTouches[0];
           const rect = joyBase.getBoundingClientRect();
+          joyMaxR = Math.max(28, rect.width * 0.42);
           this.joy.active = true;
           this.joy.id = t.identifier;
           this.joy.cx = rect.left + rect.width * 0.5;
           this.joy.cy = rect.top + rect.height * 0.5;
-          this._updateJoystick(t.clientX, t.clientY, maxR, joyKnob);
+          this._updateJoystick(t.clientX, t.clientY, joyMaxR, joyKnob);
         },
         { passive: false }
       );
@@ -906,9 +995,12 @@ export class PlayerController {
         'touchmove',
         (e) => {
           e.preventDefault();
-          for (const t of e.changedTouches) {
+          if (!this.joy.active) return;
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
             if (t.identifier === this.joy.id) {
-              this._updateJoystick(t.clientX, t.clientY, maxR, joyKnob);
+              this._updateJoystick(t.clientX, t.clientY, joyMaxR, joyKnob);
+              break;
             }
           }
         },
@@ -916,13 +1008,14 @@ export class PlayerController {
       );
 
       const resetJoy = (e) => {
-        for (const t of e.changedTouches) {
-          if (t.identifier === this.joy.id) {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          if (e.changedTouches[i].identifier === this.joy.id) {
             this.joy.active = false;
             this.joy.id = null;
             this.joy.x = 0;
             this.joy.y = 0;
-            joyKnob.style.transform = 'translate(0px, 0px)';
+            joyKnob.style.transform = 'translate3d(0px, 0px, 0px)';
+            break;
           }
         }
       };
@@ -933,6 +1026,7 @@ export class PlayerController {
     if (lookZone) {
       let lastX = 0;
       let lastY = 0;
+      let lastLookTs = 0;
       lookZone.addEventListener(
         'touchstart',
         (e) => {
@@ -941,6 +1035,9 @@ export class PlayerController {
           this.lookTouchId = t.identifier;
           lastX = t.clientX;
           lastY = t.clientY;
+          lastLookTs = performance.now();
+          this.lookVelYaw = 0;
+          this.lookVelPitch = 0;
         },
         { passive: true }
       );
@@ -949,14 +1046,28 @@ export class PlayerController {
         'touchmove',
         (e) => {
           e.preventDefault();
-          for (const t of e.changedTouches) {
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
             if (t.identifier === this.lookTouchId) {
-              const dx = t.clientX - lastX;
-              const dy = t.clientY - lastY;
+              const now = performance.now();
+              const dtMs = Math.max(4, Math.min(48, now - lastLookTs));
+              lastLookTs = now;
+              // Clamp stray OS gesture jump spikes & normalize gently across phone widths
+              const rawDx = Math.max(-72, Math.min(72, t.clientX - lastX));
+              const rawDy = Math.max(-72, Math.min(72, t.clientY - lastY));
               lastX = t.clientX;
               lastY = t.clientY;
-              this.yaw -= dx * 0.0055;
-              this.pitch = Math.max(-1.4, Math.min(1.4, this.pitch - dy * 0.0055));
+              const widthFactor = Math.max(0.85, Math.min(1.25, 420 / Math.max(320, window.innerWidth)));
+              const sens = 0.0052 * widthFactor;
+              const dYaw = -rawDx * sens;
+              const dPitch = -rawDy * sens;
+              this.yaw += dYaw;
+              this.pitch = Math.max(-1.4, Math.min(1.4, this.pitch + dPitch));
+              // Blend short-window inertia velocity for silky camera glide on finger lift
+              const instScale = 1000 / dtMs;
+              this.lookVelYaw = this.lookVelYaw * 0.45 + (dYaw * instScale) * 0.55;
+              this.lookVelPitch = this.lookVelPitch * 0.45 + (dPitch * instScale) * 0.55;
+              break;
             }
           }
         },
@@ -964,9 +1075,18 @@ export class PlayerController {
       );
 
       const endLook = (e) => {
-        for (const t of e.changedTouches) {
-          if (t.identifier === this.lookTouchId) {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          if (e.changedTouches[i].identifier === this.lookTouchId) {
             this.lookTouchId = null;
+            // Drop stale inertia if finger rested still before releasing
+            if (performance.now() - lastLookTs > 70) {
+              this.lookVelYaw = 0;
+              this.lookVelPitch = 0;
+            } else {
+              this.lookVelYaw = Math.max(-6, Math.min(6, this.lookVelYaw * 0.55));
+              this.lookVelPitch = Math.max(-4, Math.min(4, this.lookVelPitch * 0.55));
+            }
+            break;
           }
         }
       };
@@ -980,6 +1100,7 @@ export class PlayerController {
         this.touchSprint = !this.touchSprint;
         sprintBtn.classList.toggle('active', this.touchSprint);
         sprintBtn.textContent = this.touchSprint ? 'RUN✓' : 'RUN';
+        this._haptic(8);
       };
       sprintBtn.addEventListener(
         'touchstart',
@@ -1002,6 +1123,7 @@ export class PlayerController {
       const toggleLight = () => {
         this.toggleFlashlight();
         lightBtn.classList.toggle('active', this.flashlightOn);
+        this._haptic(8);
       };
       lightBtn.addEventListener(
         'touchstart',
@@ -1020,22 +1142,42 @@ export class PlayerController {
       });
     }
     if (upBtn) {
-      upBtn.addEventListener('touchstart', (e) => {
-        e.preventDefault();
-        this.touchUp = true;
-      });
-      upBtn.addEventListener('touchend', () => {
+      const stopUp = (e) => {
+        e?.stopPropagation();
         this.touchUp = false;
-      });
+        upBtn.classList.remove('active');
+      };
+      upBtn.addEventListener(
+        'touchstart',
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.touchUp = true;
+          upBtn.classList.add('active');
+        },
+        { passive: false }
+      );
+      upBtn.addEventListener('touchend', stopUp);
+      upBtn.addEventListener('touchcancel', stopUp);
     }
     if (downBtn) {
-      downBtn.addEventListener('touchstart', (e) => {
-        e.preventDefault();
-        this.touchDown = true;
-      });
-      downBtn.addEventListener('touchend', () => {
+      const stopDown = (e) => {
+        e?.stopPropagation();
         this.touchDown = false;
-      });
+        downBtn.classList.remove('active');
+      };
+      downBtn.addEventListener(
+        'touchstart',
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.touchDown = true;
+          downBtn.classList.add('active');
+        },
+        { passive: false }
+      );
+      downBtn.addEventListener('touchend', stopDown);
+      downBtn.addEventListener('touchcancel', stopDown);
     }
     const jumpBtn = document.getElementById('touch-jump');
     if (jumpBtn) {
@@ -1047,6 +1189,7 @@ export class PlayerController {
           e.stopPropagation();
           lastJumpTouch = performance.now();
           this.jump();
+          this._haptic(10);
         },
         { passive: false }
       );
@@ -1057,7 +1200,7 @@ export class PlayerController {
       });
     }
 
-    // Bind On-Screen Driving Control Buttons (Multi-touch Pointer events + thumb-slide steering/pedals!)
+    // Bind On-Screen Driving Control Buttons (Multi-touch Pointer events + zero-reflow thumb-slide!)
     const vehHudEl = document.getElementById('vehicle-hud');
     vehHudEl?.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -1069,6 +1212,18 @@ export class PlayerController {
       { id: 'veh-btn-brake', key: 'brake', group: 'pedal' },
     ];
     const holdMap = new Map();
+    const groupRectCache = new Map(); // group -> [{ def, rect }]
+
+    const refreshGroupRects = (group) => {
+      const list = [];
+      for (const def of holdMap.values()) {
+        if (def.group === group && def.el) {
+          list.push({ def, rect: def.el.getBoundingClientRect() });
+        }
+      }
+      groupRectCache.set(group, list);
+      return list;
+    };
 
     const recomputeVehInputs = () => {
       for (const def of holdButtons) {
@@ -1094,23 +1249,40 @@ export class PlayerController {
       const setOn = (e) => {
         e.preventDefault();
         e.stopPropagation();
-        el.setPointerCapture?.(e.pointerId);
+        refreshGroupRects(group);
         this._activeVehPointers.set(e.pointerId, { key, el, group });
         recomputeVehInputs();
+        this._haptic(6);
+        try {
+          el.setPointerCapture?.(e.pointerId);
+        } catch (_) {
+          // Pointer may already be released/inactive; input state is still tracked safely.
+        }
       };
       const onMove = (e) => {
         const active = this._activeVehPointers.get(e.pointerId);
         if (!active) return;
-        const hoveredBtn = document.elementFromPoint(e.clientX, e.clientY)?.closest('.veh-ctrl-btn');
-        if (!hoveredBtn) return;
-        const targetDef = holdMap.get(hoveredBtn.id);
-        if (targetDef && targetDef.group === active.group && targetDef.key !== active.key) {
+        let rects = groupRectCache.get(active.group);
+        if (!rects) rects = refreshGroupRects(active.group);
+        const px = e.clientX;
+        const py = e.clientY;
+        let targetDef = null;
+        for (let i = 0; i < rects.length; i++) {
+          const item = rects[i];
+          const r = item.rect;
+          if (px >= r.left - 4 && px <= r.right + 4 && py >= r.top - 4 && py <= r.bottom + 4) {
+            targetDef = item.def;
+            break;
+          }
+        }
+        if (targetDef && targetDef.key !== active.key) {
           this._activeVehPointers.set(e.pointerId, {
             key: targetDef.key,
             el: targetDef.el,
             group: targetDef.group,
           });
           recomputeVehInputs();
+          this._haptic(5);
         }
       };
       const setOff = (e) => {
@@ -1124,13 +1296,17 @@ export class PlayerController {
     };
     window.addEventListener('pointerup', (e) => releaseVehPointer(e.pointerId));
     window.addEventListener('pointercancel', (e) => releaseVehPointer(e.pointerId));
+    window.addEventListener('resize', () => groupRectCache.clear());
     for (const def of holdButtons) {
       bindHold(def.id, def.key, def.group);
     }
     const vehHornBtn = document.getElementById('veh-btn-horn');
     if (vehHornBtn) {
       let lastHornTouch = 0;
-      const triggerHorn = () => this.seatedVehicle?.vehicleDriver?.honk?.();
+      const triggerHorn = () => {
+        this.seatedVehicle?.vehicleDriver?.honk?.();
+        this._haptic(14);
+      };
       vehHornBtn.addEventListener(
         'touchstart',
         (e) => {
@@ -1157,6 +1333,7 @@ export class PlayerController {
           e.stopPropagation();
           lastVehLightTouch = performance.now();
           this.toggleFlashlight();
+          this._haptic(8);
         },
         { passive: false }
       );
@@ -1176,6 +1353,7 @@ export class PlayerController {
           e.stopPropagation();
           lastVehSeatTouch = performance.now();
           this.switchSeat();
+          this._haptic(10);
         },
         { passive: false }
       );
@@ -1195,9 +1373,21 @@ export class PlayerController {
       dx = (dx / dist) * maxR;
       dy = (dy / dist) * maxR;
     }
-    this.joy.x = dx / maxR;
-    this.joy.y = dy / maxR;
-    knobEl.style.transform = `translate(${dx}px, ${dy}px)`;
+    // Smooth radial deadzone + gentle response curve for precision indoors & full sprint at edge
+    const norm = Math.min(1, dist / maxR);
+    const deadzone = 0.09;
+    if (norm <= deadzone) {
+      this.joy.x = 0;
+      this.joy.y = 0;
+    } else {
+      const scaled = (norm - deadzone) / (1 - deadzone);
+      const curved = Math.pow(scaled, 1.25);
+      const dirX = dx / (dist || 1);
+      const dirY = dy / (dist || 1);
+      this.joy.x = dirX * curved;
+      this.joy.y = dirY * curved;
+    }
+    knobEl.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0px)`;
   }
 
   _panAerial(dx, dy) {
@@ -1519,6 +1709,15 @@ export class PlayerController {
       return;
     }
 
+    // Apply gentle touch-look inertia after finger lift (zero-lag while touching)
+    if (this.lookTouchId === null && (Math.abs(this.lookVelYaw) > 0.004 || Math.abs(this.lookVelPitch) > 0.004)) {
+      this.yaw += this.lookVelYaw * dt;
+      this.pitch = Math.max(-1.4, Math.min(1.4, this.pitch + this.lookVelPitch * dt));
+      const damp = Math.exp(-12 * dt);
+      this.lookVelYaw *= damp;
+      this.lookVelPitch *= damp;
+    }
+
     // Gather normalized movement vector (forward = +1, right = +1)
     let moveFwd = 0;
     let moveRight = 0;
@@ -1602,15 +1801,20 @@ export class PlayerController {
         );
         const handbrake = this.keys.has('Space') || this.vehInput.brake;
         driver.stepDrive(dt, gasInput, revInput, steer, handbrake, this);
-        // Smooth camera alignment behind/inside car while driving (still lets you look around with mouse/touch!)
-        if (Math.abs(driver.state.speed) > 0.35 && !this.mouseDragging && this.lookTouchId === null) {
+        // Dynamic cinematic chase camera with gentle turn look-ahead & smooth drift follow
+        if (Math.abs(driver.state.speed) > 0.25 && !this.mouseDragging && this.lookTouchId === null) {
           const isFirst = this.viewPerspective === 'first';
-          const targetYaw = seat.forwardYaw;
+          const steerAmt = driver.state.smoothSteer ?? 0;
+          const speedRatio = Math.min(1, Math.abs(driver.state.speed) / 14);
+          const lookAhead = isFirst
+            ? -steerAmt * 0.055 * speedRatio
+            : -steerAmt * 0.14 * speedRatio - (driver.state.driftAngle || 0) * 0.35;
+          const targetYaw = seat.forwardYaw + lookAhead;
           let diff = ((targetYaw - this.yaw + Math.PI) % (Math.PI * 2)) - Math.PI;
           if (diff < -Math.PI) diff += Math.PI * 2;
-          this.yaw += diff * Math.min(1, dt * (isFirst ? 9.5 : 6.5));
-          const targetPitch = isFirst ? -0.02 : -0.2;
-          this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 4.2);
+          this.yaw += diff * (1 - Math.exp(-(isFirst ? 11.5 : 8.2) * dt));
+          const targetPitch = isFirst ? -0.02 : -0.165;
+          this.pitch += (targetPitch - this.pitch) * (1 - Math.exp(-5.5 * dt));
         }
       }
 
@@ -1640,6 +1844,8 @@ export class PlayerController {
           seatLabel: seat.label,
           seatForwardYaw: seat.forwardYaw,
           seatEyePos: seat.eyePos,
+          steerAngle: driver?.state?.steerAngle ?? 0,
+          bodyRoll: driver?.state?.bodyRoll ?? 0,
         });
       }
       this._syncCamera(dt);
@@ -1772,7 +1978,8 @@ export class PlayerController {
   }
 
   _updateVehicleHUD(driveState) {
-    const hud = document.getElementById('vehicle-hud');
+    const cache = this._getHudCache();
+    const hud = cache?.vehHud;
     const isSeated = Boolean(this.seatedVehicle?.currentSeat);
     const isPassengerVehicle = Boolean(
       !driveState &&
@@ -1780,79 +1987,121 @@ export class PlayerController {
         this.seatedVehicle?.vehicleGroup &&
         this.seatedVehicle?.seats?.length > 1
     );
+    const isDriving = Boolean(driveState);
+    const last = this._lastVehState;
+
     if (typeof document !== 'undefined') {
-      document.body.classList.toggle('is-seated', isSeated);
-      document.body.classList.toggle('is-driving', Boolean(driveState));
-      document.body.classList.toggle('is-vehicle-passenger', isPassengerVehicle);
+      if (isSeated !== last.isSeated) {
+        last.isSeated = isSeated;
+        document.body.classList.toggle('is-seated', isSeated);
+      }
+      if (isDriving !== last.isDriver) {
+        last.isDriver = isDriving;
+        document.body.classList.toggle('is-driving', isDriving);
+      }
+      if (isPassengerVehicle !== last.isPassenger) {
+        last.isPassenger = isPassengerVehicle;
+        document.body.classList.toggle('is-vehicle-passenger', isPassengerVehicle);
+      }
     }
     if (!hud) return;
     if (!driveState && !isPassengerVehicle) {
-      hud.classList.add('hidden');
-      hud.classList.remove('passenger-only');
+      if (last.gear !== '__hidden__') {
+        last.gear = '__hidden__';
+        hud.classList.add('hidden');
+        hud.classList.remove('passenger-only');
+      }
       return;
     }
-    hud.classList.remove('hidden');
+    if (last.gear === '__hidden__') {
+      last.gear = '';
+      hud.classList.remove('hidden');
+    }
     hud.classList.toggle('passenger-only', isPassengerVehicle);
-    document.getElementById('veh-btn-lights')?.classList.toggle(
-      'active',
-      Boolean(this.seatedVehicle?.vehicleLights?.isOn?.())
-    );
+    const lightsOn = Boolean(this.seatedVehicle?.vehicleLights?.isOn?.());
+    if (lightsOn !== last.lightsOn) {
+      last.lightsOn = lightsOn;
+      cache.vehLightsBtn?.classList.toggle('active', lightsOn);
+    }
     if (!driveState) return;
+
     const kmh = Math.round(Math.abs(driveState.speed) * 3.6);
-    const speedEl = document.getElementById('veh-speed');
-    const gearEl = document.getElementById('veh-gear');
-    const fuelFill = document.getElementById('veh-fuel-fill');
-    const fuelText = document.getElementById('veh-fuel-text');
-    const hpFill = document.getElementById('veh-hp-fill');
-    const hpText = document.getElementById('veh-hp-text');
-    if (speedEl) speedEl.textContent = `${kmh}`;
-    if (gearEl) {
-      gearEl.textContent = driveState.destroyed
-        ? 'WRECK'
-        : driveState.onFire
-          ? 'FIRE!'
-          : driveState.outOfFuel
-            ? 'EMPTY'
-            : driveState.drifting
-              ? 'DRIFT'
-              : driveState.burnout
-                ? 'BURN'
-                : driveState.speed > 0.3
-                  ? 'D'
-                  : driveState.speed < -0.3
-                    ? 'R'
-                    : 'P';
+    if (kmh !== last.kmh) {
+      last.kmh = kmh;
+      if (cache.vehSpeed) cache.vehSpeed.textContent = `${kmh}`;
     }
+
+    const gear = driveState.destroyed
+      ? 'WRECK'
+      : driveState.onFire
+        ? 'FIRE!'
+        : driveState.outOfFuel
+          ? 'EMPTY'
+          : driveState.drifting
+            ? 'DRIFT'
+            : driveState.burnout
+              ? 'BURN'
+              : driveState.speed > 0.3
+                ? driveState.gear && driveState.gear !== 'P'
+                  ? `D${driveState.gear}`
+                  : 'D'
+                : driveState.speed < -0.3
+                  ? 'R'
+                  : 'P';
+    if (gear !== last.gear) {
+      last.gear = gear;
+      if (cache.vehGear) cache.vehGear.textContent = gear;
+    }
+
     const pct = Math.max(0, Math.min(100, driveState.fuel));
-    if (fuelFill) {
-      fuelFill.style.width = `${pct.toFixed(1)}%`;
-      fuelFill.style.background =
-        pct <= 0 ? '#b82824' : pct < 20 ? '#e0483e' : pct < 45 ? '#e8a848' : '#4ec978';
+    const fuelCeil = Math.ceil(pct);
+    if (fuelCeil !== last.fuel || Boolean(driveState.outOfFuel) !== last.outOfFuel) {
+      last.fuel = fuelCeil;
+      last.outOfFuel = Boolean(driveState.outOfFuel);
+      if (cache.vehFuelFill) {
+        cache.vehFuelFill.style.width = `${fuelCeil}%`;
+        cache.vehFuelFill.style.background =
+          fuelCeil <= 0 ? '#b82824' : fuelCeil < 20 ? '#e0483e' : fuelCeil < 45 ? '#e8a848' : '#4ec978';
+      }
+      if (cache.vehFuelText) {
+        cache.vehFuelText.textContent = driveState.outOfFuel ? 'OUT OF FUEL' : `FUEL ${fuelCeil}%`;
+        cache.vehFuelText.classList.toggle('low', fuelCeil < 20);
+      }
     }
-    if (fuelText) {
-      fuelText.textContent = driveState.outOfFuel ? 'OUT OF FUEL' : `FUEL ${Math.ceil(pct)}%`;
-      fuelText.classList.toggle('low', pct < 20);
-    }
+
     const hp = Math.max(0, Math.min(100, driveState.health ?? 100));
-    if (hpFill) {
-      hpFill.style.width = `${hp.toFixed(1)}%`;
-      hpFill.style.background =
-        driveState.onFire || hp <= 0
-          ? '#ff3b2f'
-          : hp < 30
-            ? '#e0483e'
-            : hp < 60
-              ? '#e8a848'
-              : '#4ec978';
-    }
-    if (hpText) {
-      hpText.textContent = driveState.destroyed
-        ? 'ASHES'
-        : driveState.onFire
-          ? `🔥 BAIL OUT ${Math.ceil(driveState.fireTimer ?? 0)}s`
-          : `HP ${Math.ceil(hp)}%`;
-      hpText.classList.toggle('low', !driveState.onFire && hp < 60);
-      hpText.classList.toggle('fire', !!driveState.onFire);
+    const hpCeil = Math.ceil(hp);
+    const fireSec = Math.ceil(driveState.fireTimer ?? 0);
+    if (
+      hpCeil !== last.hp ||
+      Boolean(driveState.onFire) !== last.onFire ||
+      fireSec !== last.fireSec ||
+      Boolean(driveState.destroyed) !== last.destroyed
+    ) {
+      last.hp = hpCeil;
+      last.onFire = Boolean(driveState.onFire);
+      last.fireSec = fireSec;
+      last.destroyed = Boolean(driveState.destroyed);
+      if (cache.vehHpFill) {
+        cache.vehHpFill.style.width = `${hpCeil}%`;
+        cache.vehHpFill.style.background =
+          driveState.onFire || hpCeil <= 0
+            ? '#ff3b2f'
+            : hpCeil < 30
+              ? '#e0483e'
+              : hpCeil < 60
+                ? '#e8a848'
+                : '#4ec978';
+      }
+      if (cache.vehHpText) {
+        cache.vehHpText.textContent = driveState.destroyed
+          ? 'ASHES'
+          : driveState.onFire
+            ? `🔥 BAIL OUT ${fireSec}s`
+            : `HP ${hpCeil}%`;
+        cache.vehHpText.classList.toggle('low', !driveState.onFire && hpCeil < 60);
+        cache.vehHpText.classList.toggle('fire', !!driveState.onFire);
+      }
     }
   }
 
@@ -1871,9 +2120,11 @@ export class PlayerController {
       const isSeated = !!this.seatedVehicle?.currentSeat;
       const isCarSeat = isSeated && !!this.seatedVehicle?.vehicleGroup;
       const isIndoors = !isCarSeat && this._isIndoors(this.pos.x, this.pos.z);
-      const targetDist = isCarSeat ? 5.6 : isSeated ? 1.65 : isIndoors ? 2.05 : 3.2;
+      const carDriveSt = isCarSeat ? this.seatedVehicle?.vehicleDriver?.state : null;
+      const carSpd = carDriveSt ? Math.abs(carDriveSt.speed) : 0;
+      const targetDist = isCarSeat ? (6.2 + Math.min(1.6, carSpd * 0.048)) : isSeated ? 1.65 : isIndoors ? 2.05 : 3.2;
       const baseRightOffset = isSeated ? 0.0 : isIndoors ? 0.16 : 0.26;
-      const pivotY = isCarSeat ? this.pos.y + 0.88 : isSeated ? this.pos.y + 0.15 : this.logicalFootY + 1.56;
+      const pivotY = isCarSeat ? this.pos.y + 1.18 : isSeated ? this.pos.y + 0.15 : this.logicalFootY + 1.56;
 
       const sinY = Math.sin(this.yaw);
       const cosY = Math.cos(this.yaw);
@@ -1941,17 +2192,20 @@ export class PlayerController {
         cy = this.logicalFootY + 2.32;
       }
 
-      this.camera.position.set(cx, cy, cz);
+      const chaseVib = isCarSeat && carSpd > 2.0
+        ? Math.sin(performance.now() * 0.042) * Math.min(0.012, carSpd * (carDriveSt?.surface === 'offroad' ? 0.0005 : 0.00018))
+        : 0;
+      this.camera.position.set(cx, cy + chaseVib, cz);
       this.camera.rotation.order = 'YXZ';
       this.camera.rotation.y = this.yaw;
       this.camera.rotation.x = this.pitch;
-      this.camera.rotation.z = 0;
+      this.camera.rotation.z = isCarSeat && carDriveSt ? -(carDriveSt.bodyRoll ?? 0) * 0.35 : 0;
     } else {
       const isCarCockpit = this.mode === 'walk' && !!this.seatedVehicle?.vehicleLights;
       const driveSt = this.seatedVehicle?.vehicleDriver?.state;
       const speedAbs = driveSt ? Math.abs(driveSt.speed) : 0;
       const roadVib = isCarCockpit && speedAbs > 1.5
-        ? Math.sin(performance.now() * 0.045) * Math.min(0.0045, speedAbs * 0.00022)
+        ? Math.sin(performance.now() * 0.045) * Math.min(0.0065, speedAbs * (driveSt?.surface === 'offroad' ? 0.0004 : 0.00022))
         : 0;
       const bob = this.mode === 'walk' && !this.seatedVehicle ? Math.sin(this.bobPhase) * 0.055 : 0;
       this.camera.position.set(this.pos.x, this.pos.y + bob + roadVib, this.pos.z);
@@ -1964,11 +2218,16 @@ export class PlayerController {
       this.camera.rotation.z = isCarCockpit && driveSt ? -(driveSt.bodyRoll ?? 0) * 0.55 : 0;
     }
 
-    // Dynamic cockpit FOV in 1st-person driving (wider cabin view + speed sense), smoothly restored otherwise
+    // Dynamic speed-responsive FOV in BOTH 1st-person & 3rd-person car driving!
     const baseFov = window.innerWidth < window.innerHeight ? 70 : 60;
-    const isFirstCar = this.mode === 'walk' && this.viewPerspective === 'first' && !!this.seatedVehicle?.vehicleLights;
+    const isCarDriveCam = this.mode === 'walk' && !!this.seatedVehicle?.vehicleDriver;
+    const isFirstCar = isCarDriveCam && this.viewPerspective === 'first';
     const spd = this.seatedVehicle?.vehicleDriver?.state ? Math.abs(this.seatedVehicle.vehicleDriver.state.speed) : 0;
-    const targetFov = isFirstCar ? baseFov + 6 + Math.min(7, spd * 0.3) : baseFov;
+    const targetFov = isFirstCar
+      ? baseFov + 4 + Math.min(7, spd * 0.22)
+      : isCarDriveCam
+        ? baseFov + Math.min(9, spd * 0.28)
+        : baseFov;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, (dt || 0.016) * 8);
       this.camera.updateProjectionMatrix();
@@ -1996,7 +2255,7 @@ export class PlayerController {
     } else if (this.flashlightOn) {
       this.cabinLight.intensity = 0;
       this.flashlight.intensity = 75;
-      const dir = new THREE.Vector3();
+      const dir = this._tmpDir;
       this.camera.getWorldDirection(dir);
       if (this.mode === 'walk' && this.viewPerspective === 'third' && this.character?.root.visible) {
         const torchPos = this.character.getTorchWorldPosition();

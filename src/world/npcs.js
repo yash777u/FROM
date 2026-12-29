@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { getTerrainHeight } from './terrain.js';
 import {
   buildDetailedCharacterRig,
+  buildEntityColliderGrid,
   getEntityFloorHeight,
+  isPointBlockedByColliders,
   moveEntityWithCollisions,
 } from './characterModels.js';
 import { triggerFromLoopEffect } from './fromLoop.js';
@@ -301,6 +303,8 @@ export class TownNPCManager {
     this.scene = scene;
     this.doorsList = doorsList;
     this.colliders = colliders;
+    this._colliderGrid = buildEntityColliderGrid(colliders, 16);
+    this._lastColliderCount = Array.isArray(colliders) ? colliders.length : 0;
     this.floorZones = floorZones;
     this.group = new THREE.Group();
     this.group.name = 'FromTownSurvivors';
@@ -580,81 +584,218 @@ export class TownNPCManager {
     return true;
   }
 
-  _openBlockingDoorNear(x, z, doorIds = null) {
+  _openBlockingDoorNear(x, z, doorIds = null, targetX = null, targetZ = null) {
     if (!Array.isArray(this.doorsList)) return false;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     let waitingForSwing = false;
+    const hasTarget = targetX !== null && targetZ !== null;
+    const dirX = hasTarget ? targetX - x : 0;
+    const dirZ = hasTarget ? targetZ - z : 0;
+    const dirLen = hasTarget ? Math.hypot(dirX, dirZ) : 0;
+
     for (let i = 0; i < this.doorsList.length; i++) {
       const dr = this.doorsList[i];
       if (!this._isToggleableDoor(dr)) continue;
       if (doorIds && doorIds.length && (!dr.id || !doorIds.includes(dr.id))) continue;
-      if (Math.hypot(dr.worldPos.x - x, dr.worldPos.z - z) < 2.35) {
-        if (!dr.isOpen) {
+      const toDoorX = dr.worldPos.x - x;
+      const toDoorZ = dr.worldPos.z - z;
+      const dist = Math.hypot(toDoorX, toDoorZ);
+      if (dist >= 2.35) continue;
+
+      // Only open doors that are actually ahead of our path (never re-open doors behind us)
+      if (hasTarget && dirLen > 0.25 && dist > 0.35) {
+        const dot = (toDoorX * dirX + toDoorZ * dirZ) / (dist * dirLen);
+        if (dot < -0.1) continue;
+      }
+
+      if (!dr.isOpen) {
+        if (now - (dr._aiLastToggleAt ?? -Infinity) >= 1800) {
           dr.toggle?.();
+          dr._aiLastToggleAt = now;
+        } else {
+          // Wait briefly if door just closed to prevent slamming loop
+          continue;
         }
-        if ((dr.openAmount ?? 1) < 0.48) {
-          waitingForSwing = true;
-        }
+      }
+      if ((dr.openAmount ?? 1) < 0.48) {
+        waitingForSwing = true;
       }
     }
     return waitingForSwing;
   }
 
-  _closeDoorsBehind(x, z, doorIds = null) {
+  _isDoorInUse(dr, playerPos = null, monsters = null, talismans = null) {
+    const dxP = playerPos ? playerPos.x - dr.worldPos.x : Infinity;
+    const dzP = playerPos ? playerPos.z - dr.worldPos.z : Infinity;
+    if (dxP * dxP + dzP * dzP < 2.1 * 2.1) return true;
+
+    // Keep open while any NPC is actively moving through this doorway
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i];
+      if (n.dead || n.beingEatenBy || !n._doorActive) continue;
+      const nd = Math.hypot(n.x - dr.worldPos.x, n.z - dr.worldPos.z);
+      if (nd < 3.6) return true;
+    }
+
+    // Never fight a monster that is breaching an unprotected (no-talisman) door!
+    if (monsters?.creatures?.length) {
+      const shielded = talismans?.hasTalismanNear?.(dr.worldPos.x, dr.worldPos.z, 18) ?? false;
+      if (!shielded) {
+        for (let m = 0; m < monsters.creatures.length; m++) {
+          const c = monsters.creatures[m];
+          if (c.dead || c.state === 'sleeping') continue;
+          if (Math.hypot(c.x - dr.worldPos.x, c.z - dr.worldPos.z) < 3.2) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  _closeDoorsBehind(x, z, doorIds = null, context = null) {
     if (!Array.isArray(this.doorsList)) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     for (let di = 0; di < this.doorsList.length; di++) {
       const dr = this.doorsList[di];
       if (!dr?.isOpen || !this._isToggleableDoor(dr)) continue;
       if (doorIds && doorIds.length && (!dr.id || !doorIds.includes(dr.id))) continue;
-      if (Math.hypot(dr.worldPos.x - x, dr.worldPos.z - z) < 4.8) {
-        dr.toggle?.();
-      }
+      if (Math.hypot(dr.worldPos.x - x, dr.worldPos.z - z) >= 4.8) continue;
+      if (now - (dr._aiLastToggleAt ?? -Infinity) < 1800) continue;
+      if (this._isDoorInUse(dr, context?.playerPos, context?.monsters, context?.talismans)) continue;
+      dr.toggle?.();
+      dr._aiLastToggleAt = now;
     }
   }
 
-  _stepMoveWithSlide(n, tx, tz, step) {
+  _getGrid() {
+    const len = Array.isArray(this.colliders) ? this.colliders.length : 0;
+    if (len !== this._lastColliderCount) {
+      this._lastColliderCount = len;
+      this._colliderGrid = buildEntityColliderGrid(this.colliders, 16);
+    }
+    return this._colliderGrid;
+  }
+
+  _lerpAngle(current, target, alpha) {
+    let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI;
+    if (diff < -Math.PI) diff += Math.PI * 2;
+    return current + diff * Math.min(1, alpha);
+  }
+
+  _findClosestProtectedShelter(x, z, talismans, preferredId = null) {
+    const list = Object.values(SHELTERS);
+    let bestId = null;
+    let bestScore = Infinity;
+    for (let i = 0; i < list.length; i++) {
+      const sh = list[i];
+      const ref = sh.interiorSpots[0];
+      const safe = talismans ? (talismans.hasTalismanNear?.(ref[0], ref[1], 26) ?? false) : true;
+      if (!safe) continue;
+      const dist = Math.hypot(ref[0] - x, ref[1] - z);
+      const score = sh.id === preferredId ? dist * 0.78 : dist;
+      if (score < bestScore) {
+        bestScore = score;
+        bestId = sh.id;
+      }
+    }
+    return bestId;
+  }
+
+  _chooseSteeredDirection(x, z, y, dirX, dirZ, probeDist, grid, slideSign) {
+    if (!isPointBlockedByColliders(x + dirX * probeDist, z + dirZ * probeDist, y, 0.36, grid)) {
+      return { x: dirX, z: dirZ, avoided: false };
+    }
+    const angles = [0.52, -0.52, 1.05, -1.05, 1.54, -1.54];
+    for (let i = 0; i < angles.length; i++) {
+      const a = angles[i] * slideSign;
+      const cos = Math.cos(a);
+      const sin = Math.sin(a);
+      const vx = dirX * cos - dirZ * sin;
+      const vz = dirX * sin + dirZ * cos;
+      const clearMid = !isPointBlockedByColliders(x + vx * (probeDist * 0.55), z + vz * (probeDist * 0.55), y, 0.36, grid);
+      const clearFar = clearMid && !isPointBlockedByColliders(x + vx * probeDist, z + vz * probeDist, y, 0.36, grid);
+      if (clearFar) {
+        return { x: vx, z: vz, avoided: true };
+      }
+    }
+    return { x: -dirZ * slideSign, z: dirX * slideSign, avoided: true };
+  }
+
+  _isNearAnyDoor(x, z, radius = 2.8) {
+    if (!Array.isArray(this.doorsList)) return false;
+    const rSq = radius * radius;
+    for (let i = 0; i < this.doorsList.length; i++) {
+      const dr = this.doorsList[i];
+      if (!this._isToggleableDoor(dr)) continue;
+      const dx = dr.worldPos.x - x;
+      const dz = dr.worldPos.z - z;
+      if (dx * dx + dz * dz <= rSq) return true;
+    }
+    return false;
+  }
+
+  _stepMoveWithSlide(n, tx, tz, step, dt = 0.016) {
+    const grid = this._getGrid();
     const dx = tx - n.x;
     const dz = tz - n.z;
     const d = Math.hypot(dx, dz) || 1;
     const dirX = dx / d;
     const dirZ = dz / d;
+
+    const wasIndoors = this._isPointIndoors(n.x, n.z);
+    const probeDist = Math.min(Math.max(1.05, step * 5.0), Math.max(0.85, d));
+    const steer = this._chooseSteeredDirection(n.x, n.z, n.y, dirX, dirZ, probeDist, grid, n.slideSign);
+
+    const prevX = n.x;
+    const prevZ = n.z;
     const resolved = moveEntityWithCollisions(
       n.x,
       n.z,
-      n.x + dirX * step,
-      n.z + dirZ * step,
+      n.x + steer.x * step,
+      n.z + steer.z * step,
       n.y,
       0.36,
-      this.colliders
+      grid
     );
-    const moved = Math.hypot(resolved.x - n.x, resolved.z - n.z);
+    const moved = Math.hypot(resolved.x - prevX, resolved.z - prevZ);
 
-    if (resolved.hit && moved < step * 0.35) {
-      // Wall-slide perpendicular around building corners instead of freezing against walls
-      n.stuckTimer += 0.03;
-      if (n.stuckTimer > 0.75) {
+    if (resolved.hit && moved < step * 0.3) {
+      n.stuckTimer += dt;
+      if (n.stuckTimer > 0.65) {
         n.slideSign *= -1;
         n.stuckTimer = 0;
       }
       const perpX = -dirZ * n.slideSign;
       const perpZ = dirX * n.slideSign;
       const slideRes = moveEntityWithCollisions(
-        resolved.x,
-        resolved.z,
-        resolved.x + (perpX * 0.85 + dirX * 0.25) * step,
-        resolved.z + (perpZ * 0.85 + dirZ * 0.25) * step,
+        prevX,
+        prevZ,
+        prevX + (perpX * 0.9 + dirX * 0.15) * step,
+        prevZ + (perpZ * 0.9 + dirZ * 0.15) * step,
         n.y,
         0.36,
-        this.colliders
+        grid
       );
       n.x = slideRes.x;
       n.z = slideRes.z;
     } else {
-      n.stuckTimer = Math.max(0, n.stuckTimer - 0.02);
+      n.stuckTimer = Math.max(0, n.stuckTimer - dt * 0.5);
       n.x = resolved.x;
       n.z = resolved.z;
     }
+
+    // Roll back any accidental wall clip between indoor/outdoor away from doorways
+    const nowIndoors = this._isPointIndoors(n.x, n.z);
+    if (wasIndoors !== nowIndoors && !n._doorActive && !this._isNearAnyDoor(n.x, n.z, 2.8)) {
+      n.x = prevX;
+      n.z = prevZ;
+      n.slideSign *= -1;
+    }
+
     n.y = getEntityFloorHeight(n.x, n.z, n.y, this.floorZones, getTerrainHeight);
-    n.yaw = Math.atan2(dx, dz);
+    const moveVx = n.x - prevX;
+    const moveVz = n.z - prevZ;
+    const targetYaw = Math.hypot(moveVx, moveVz) > 0.005 ? Math.atan2(moveVx, moveVz) : Math.atan2(dx, dz);
+    n.yaw = this._lerpAngle(n.yaw, targetYaw, dt * 8.5);
   }
 
   _findNearestShelter(x, z, maxDist = 28) {
@@ -864,6 +1005,7 @@ export class TownNPCManager {
         continue;
       }
 
+      n._doorActive = false;
       // TOWN MANHUNT: Everyone knows you murdered someone -> chase & put you in THE BOX!
       if (this.townAlerted && playerPos && !controller.isDead && !theBox?.imprisoned) {
         n.state = 'Hunting Murderer!';
@@ -872,8 +1014,9 @@ export class TownNPCManager {
         const d = Math.hypot(dx, dz) || 1;
         n.yaw = Math.atan2(dx, dz);
         if (d > 1.85) {
-          this._openBlockingDoorNear(n.x, n.z);
-          this._stepMoveWithSlide(n, playerPos.x, playerPos.z, Math.min(d - 1.5, 5.2 * safeDt));
+          n._doorActive = true;
+          this._openBlockingDoorNear(n.x, n.z, null, playerPos.x, playerPos.z);
+          this._stepMoveWithSlide(n, playerPos.x, playerPos.z, Math.min(d - 1.5, 5.2 * safeDt), safeDt);
           n.cycle += safeDt * 10.5;
           const sw = Math.sin(n.cycle) * 0.68;
           n.rig.leftLeg.rotation.x = sw;
@@ -897,8 +1040,9 @@ export class TownNPCManager {
         const d = Math.hypot(dx, dz);
         n.yaw = Math.atan2(dx, dz);
         if (d > 1.35) {
-          this._openBlockingDoorNear(n.x, n.z);
-          this._stepMoveWithSlide(n, playerPos.x, playerPos.z, Math.min(d - 1.1, 5.8 * safeDt));
+          n._doorActive = true;
+          this._openBlockingDoorNear(n.x, n.z, null, playerPos.x, playerPos.z);
+          this._stepMoveWithSlide(n, playerPos.x, playerPos.z, Math.min(d - 1.1, 5.8 * safeDt), safeDt);
           n.cycle += safeDt * 11;
           const sw = Math.sin(n.cycle) * 0.72;
           n.rig.leftLeg.rotation.x = sw;
@@ -945,27 +1089,38 @@ export class TownNPCManager {
         }
 
         if (!activityState) {
-          // Only settle indoors once past the porch doorway (`insideShelterId` set or `navQueue` nearly finished)
+          const currentlyIndoors = this._isPointIndoors(n.x, n.z);
           const reachedInside = !!(n.insideShelterId || n.navQueue.length <= 1);
+          const closestSafeId = !homeHasTalisman
+            ? this._findClosestProtectedShelter(n.x, n.z, talismans, 'colony_house')
+            : n.spec.shelterId;
+          const colonySafe = Boolean(closestSafeId && closestSafeId !== n.spec.shelterId);
+          const safeRef = closestSafeId ? SHELTERS[closestSafeId].interiorSpots[0] : SHELTERS.colony_house.interiorSpots[0];
+          const canFleeToSafe =
+            !homeHasTalisman &&
+            colonySafe &&
+            (timeMode === 'night' || Math.hypot(safeRef[0] - n.x, safeRef[1] - n.z) < 95);
+
           if (this._isNpcTrulyProtected(n, talismans) && reachedInside) {
-            const spot =
-              (SHELTERS[n.insideShelterId || n.spec.shelterId] || homeSh).interiorSpots[
-                (n.spec.shelterSlot || 0) % (SHELTERS[n.insideShelterId || n.spec.shelterId] || homeSh).interiorSpots.length
-              ];
+            const spotSh = SHELTERS[n.insideShelterId || n.spec.shelterId] || homeSh;
+            const spot = spotSh.interiorSpots[(n.spec.shelterSlot || 0) % spotSh.interiorSpots.length];
             tx = spot[0];
             tz = spot[1];
             speed = 2.4;
             activityState = 'Sheltered (Talisman Safe)';
+            if (currentlyIndoors) n.insideShelterId = spotSh.id;
+          } else if (currentlyIndoors && !canFleeToSafe && reachedInside) {
+            // Already indoors with no safer talisman shelter available: hold position quietly without flapping the door!
+            const spotSh = SHELTERS[n.insideShelterId || n.spec.shelterId] || homeSh;
+            const spot = spotSh.interiorSpots[(n.spec.shelterSlot || 0) % spotSh.interiorSpots.length];
+            tx = spot[0];
+            tz = spot[1];
+            speed = 2.2;
+            activityState = 'Hiding (NO TALISMAN!)';
+            n.insideShelterId = spotSh.id;
           } else {
-            // Decide target shelter: home if protected (or during dusk); at night without Talisman, flee to Colony House!
-            let desiredShelterId = n.spec.shelterId;
-            if (!homeHasTalisman) {
-              const colonySpot = SHELTERS.colony_house.interiorSpots[0];
-              const colonySafe = talismans?.hasTalismanNear?.(colonySpot[0], colonySpot[1], 26) ?? true;
-              if (colonySafe && (timeMode === 'night' || Math.hypot(colonySpot[0] - n.x, colonySpot[1] - n.z) < 85)) {
-                desiredShelterId = 'colony_house';
-              }
-            }
+            // Decide target shelter: home if protected; otherwise closest Talisman-protected shelter in town!
+            const desiredShelterId = canFleeToSafe ? closestSafeId : n.spec.shelterId;
 
             if (n.activeShelterTarget !== desiredShelterId) {
               this._beginShelterRoute(n, desiredShelterId, i);
@@ -1042,7 +1197,7 @@ export class TownNPCManager {
           }
         } else if (n.insideShelterId || n.exitingShelterId) {
           const closedSh = SHELTERS[n.exitingShelterId || n.insideShelterId];
-          this._closeDoorsBehind(n.x, n.z, closedSh?.doorIds);
+          this._closeDoorsBehind(n.x, n.z, closedSh?.doorIds, { playerPos, monsters, talismans });
           n.insideShelterId = null;
           n.exitingShelterId = null;
           n.exitStuckTimer = 0;
@@ -1109,13 +1264,22 @@ export class TownNPCManager {
       } else if (d > 0.75 && (isDark || activityState || !n.atWaypoint)) {
         n.state = activityState || (isDark ? 'Hurrying to Shelter' : 'Patrolling');
 
-        // Open any closed building door along the path and pause briefly until it swings open!
-        const activeSh = SHELTERS[n.exitingShelterId || n.activeShelterTarget || n.insideShelterId || n.spec.shelterId];
-        const doorFilter =
-          this._isPointIndoors(n.x, n.z) && n.activeShelterTarget && n.activeShelterTarget !== n.insideShelterId
-            ? null
-            : activeSh?.doorIds;
-        const waitingDoor = this._openBlockingDoorNear(n.x, n.z, doorFilter);
+        // Never open a shelter door when already settled indoors for the night!
+        const settledIndoorsNight =
+          isDark &&
+          this._isPointIndoors(n.x, n.z) &&
+          (activityState === 'Sheltered (Talisman Safe)' || activityState === 'Hiding (NO TALISMAN!)');
+
+        let waitingDoor = false;
+        if (!settledIndoorsNight) {
+          n._doorActive = true;
+          const activeSh = SHELTERS[n.exitingShelterId || n.activeShelterTarget || n.insideShelterId || n.spec.shelterId];
+          const doorFilter =
+            this._isPointIndoors(n.x, n.z) && n.activeShelterTarget && n.activeShelterTarget !== n.insideShelterId
+              ? null
+              : activeSh?.doorIds;
+          waitingDoor = this._openBlockingDoorNear(n.x, n.z, doorFilter, tx, tz);
+        }
         if (waitingDoor) {
           n.yaw = Math.atan2(dx, dz);
           n.rig.leftLeg.rotation.x *= 0.8;
@@ -1124,7 +1288,7 @@ export class TownNPCManager {
           const prevX = n.x;
           const prevZ = n.z;
           const step = Math.min(d, speed * safeDt);
-          this._stepMoveWithSlide(n, tx, tz, step);
+          this._stepMoveWithSlide(n, tx, tz, step, safeDt);
 
           if (activityState === 'Exiting Shelter') {
             const movedStep = Math.hypot(n.x - prevX, n.z - prevZ);
@@ -1159,7 +1323,6 @@ export class TownNPCManager {
           const protectedNow = this._isNpcTrulyProtected(n, talismans);
           if (this._isPointIndoors(n.x, n.z)) {
             n.insideShelterId = n.activeShelterTarget || n.insideShelterId || n.spec.shelterId;
-            this._closeDoorsBehind(n.x, n.z, SHELTERS[n.insideShelterId]?.doorIds);
           }
           n.state = protectedNow
             ? 'Sheltered (Talisman Safe)'
@@ -1194,7 +1357,35 @@ export class TownNPCManager {
       }
     }
 
-    // Prevent living NPCs from stacking on top of each other
+    // Once per frame at Dusk/Night: close shelter front doors ONLY after everyone inside has settled
+    // (no active mover in doorway, no player in doorway, no monster breaching an unprotected door).
+    if (isDark && Array.isArray(this.doorsList)) {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const sheltersWithSettledNpc = new Set();
+      for (let i = 0; i < this.npcs.length; i++) {
+        const n = this.npcs[i];
+        if (n.dead || n.beingEatenBy || !n.insideShelterId || n._doorActive) continue;
+        if (this._isPointIndoors(n.x, n.z)) sheltersWithSettledNpc.add(n.insideShelterId);
+      }
+      if (sheltersWithSettledNpc.size > 0) {
+        for (const shId of sheltersWithSettledNpc) {
+          const doorIds = SHELTERS[shId]?.doorIds;
+          if (!doorIds?.length) continue;
+          for (let di = 0; di < this.doorsList.length; di++) {
+            const dr = this.doorsList[di];
+            if (!dr?.isOpen || !dr.id || !doorIds.includes(dr.id)) continue;
+            if (!this._isToggleableDoor(dr)) continue;
+            if (now - (dr._aiLastToggleAt ?? -Infinity) < 1800) continue;
+            if (this._isDoorInUse(dr, playerPos, monsters, talismans)) continue;
+            dr.toggle?.();
+            dr._aiLastToggleAt = now;
+          }
+        }
+      }
+    }
+
+    // Prevent living NPCs from stacking on top of each other (wall-safe using spatial hash grid!)
+    const sepGrid = this._getGrid();
     for (let i = 0; i < this.npcs.length; i++) {
       const a = this.npcs[i];
       if (a.dead || a.beingEatenBy) continue;
@@ -1208,12 +1399,18 @@ export class TownNPCManager {
           const nx = sd > 0.001 ? sdx / sd : 1;
           const nz = sd > 0.001 ? sdz / sd : 0;
           const half = (0.62 - sd) * 0.5;
-          const resA = moveEntityWithCollisions(a.x, a.z, a.x - nx * half, a.z - nz * half, a.y, 0.36, this.colliders);
-          const resB = moveEntityWithCollisions(b.x, b.z, b.x + nx * half, b.z + nz * half, b.y, 0.36, this.colliders);
-          a.x = resA.x;
-          a.z = resA.z;
-          b.x = resB.x;
-          b.z = resB.z;
+          const aWasIn = this._isPointIndoors(a.x, a.z);
+          const bWasIn = this._isPointIndoors(b.x, b.z);
+          const resA = moveEntityWithCollisions(a.x, a.z, a.x - nx * half, a.z - nz * half, a.y, 0.36, sepGrid);
+          const resB = moveEntityWithCollisions(b.x, b.z, b.x + nx * half, b.z + nz * half, b.y, 0.36, sepGrid);
+          if (this._isPointIndoors(resA.x, resA.z) === aWasIn) {
+            a.x = resA.x;
+            a.z = resA.z;
+          }
+          if (this._isPointIndoors(resB.x, resB.z) === bWasIn) {
+            b.x = resB.x;
+            b.z = resB.z;
+          }
           a.rig.root.position.set(a.x, a.y, a.z);
           b.rig.root.position.set(b.x, b.y, b.z);
           if (a.talkInteractable) a.talkInteractable.worldPos.set(a.x, a.y + 1.15, a.z);
@@ -1247,6 +1444,7 @@ export class TownNPCManager {
             playerPos.z = pz;
           } else {
             const pushN = 0.68 - pd;
+            const nWasIn = this._isPointIndoors(n.x, n.z);
             const resN = moveEntityWithCollisions(
               n.x,
               n.z,
@@ -1254,10 +1452,12 @@ export class TownNPCManager {
               n.z - nz * pushN,
               n.y,
               0.36,
-              this.colliders
+              sepGrid
             );
-            n.x = resN.x;
-            n.z = resN.z;
+            if (this._isPointIndoors(resN.x, resN.z) === nWasIn) {
+              n.x = resN.x;
+              n.z = resN.z;
+            }
             n.rig.root.position.set(n.x, n.y, n.z);
             if (n.talkInteractable) n.talkInteractable.worldPos.set(n.x, n.y + 1.15, n.z);
           }

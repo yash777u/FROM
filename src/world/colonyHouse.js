@@ -1044,6 +1044,10 @@ export function buildColonyHouse(lm, baseY, _textures) {
             mat.transparent = true;
             mat.depthWrite = false;
             mat.side = THREE.DoubleSide;
+            if (mat.name === 'Mat_ColonyGlass') {
+              mat.color.setHex(0x2c3134);
+              mat.opacity = 0.36;
+            }
           } else if (DOUBLE_SIDED_MAT_NAMES.has(mat.name)) {
             mat.side = THREE.DoubleSide;
           }
@@ -1146,7 +1150,7 @@ export function buildColonyHouse(lm, baseY, _textures) {
       basementLight2.intensity = 10 * mult;
 
       if (matRefs.Mat_ColonyGlass) {
-        matRefs.Mat_ColonyGlass.emissiveIntensity = isNight ? 0.45 : isDusk ? 0.2 : 0.0;
+        matRefs.Mat_ColonyGlass.emissiveIntensity = isNight ? 0.48 : isDusk ? 0.22 : 0.04;
       }
       if (matRefs.Mat_ColonyWarmGlow) {
         matRefs.Mat_ColonyWarmGlow.emissiveIntensity = isNight ? 2.4 : isDusk ? 1.8 : 1.0;

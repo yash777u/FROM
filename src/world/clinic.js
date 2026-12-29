@@ -421,6 +421,11 @@ export function buildExactClinic(lm, baseY, _textures) {
             mat.transparent = true;
             mat.depthWrite = false;
             mat.side = THREE.DoubleSide;
+            if (mat.name === 'Mat_ClinicGlass') {
+              mat.color.setHex(0x2c3134);
+              mat.emissive.setHex(0xffb85c);
+              mat.opacity = 0.36;
+            }
           } else if (DOUBLE_SIDED_MAT_NAMES.has(mat.name)) {
             mat.side = THREE.DoubleSide;
           }
@@ -502,7 +507,7 @@ export function buildExactClinic(lm, baseY, _textures) {
       }
 
       if (matRefs.Mat_ClinicGlass) {
-        matRefs.Mat_ClinicGlass.emissiveIntensity = isNight ? 0.42 : isDusk ? 0.18 : 0.0;
+        matRefs.Mat_ClinicGlass.emissiveIntensity = isNight ? 0.45 : isDusk ? 0.2 : 0.04;
       }
       if (matRefs.Mat_ClinicWarmGlow) {
         matRefs.Mat_ClinicWarmGlow.emissiveIntensity = isNight ? 2.5 : isDusk ? 1.9 : 1.0;

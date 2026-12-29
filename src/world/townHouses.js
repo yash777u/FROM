@@ -732,9 +732,11 @@ export function buildTownHouse(lm, baseY, _textures) {
                     cloned.emissive.setHex(0xffc470);
                     cloned.emissiveIntensity = 0.26;
                 } else if (mat.name === 'Mat_Glass') {
+                    cloned.color.setHex(0x2c3134);
                     cloned.emissive.setHex(0xffb452);
-                    cloned.emissiveIntensity = 0.0;
+                    cloned.emissiveIntensity = 0.04;
                     cloned.transparent = true;
+                    cloned.opacity = 0.36;
                     cloned.depthWrite = false;
                     cloned.side = THREE.DoubleSide;
                 }
@@ -848,7 +850,7 @@ export function buildTownHouse(lm, baseY, _textures) {
                 matRefs.Mat_LampShade.emissiveIntensity = isNight ? 2.5 : isDusk ? 1.45 : 0.26;
             }
             if (matRefs.Mat_Glass) {
-                matRefs.Mat_Glass.emissiveIntensity = isNight ? 0.42 : isDusk ? 0.16 : 0.0;
+                matRefs.Mat_Glass.emissiveIntensity = isNight ? 0.45 : isDusk ? 0.2 : 0.04;
             }
         },
     };

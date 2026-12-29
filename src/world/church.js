@@ -166,10 +166,10 @@ export function buildStoneChurch(lm, baseY, textures) {
     roughness: 0.92,
   });
   const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x6f7e80,
+    color: 0x363b3c,
     emissive: 0xffaa44,
-    emissiveIntensity: 0.0,
-    roughness: 0.25,
+    emissiveIntensity: 0.05,
+    roughness: 0.2,
     transparent: true,
     opacity: 0.42,
     side: THREE.DoubleSide,
@@ -808,7 +808,7 @@ export function buildStoneChurch(lm, baseY, textures) {
       bunkerLight.visible = inUndergroundRange;
 
       sanctuaryLight.intensity = isNight ? 15 : isDusk ? 11 : 8;
-      glassMat.emissiveIntensity = isNight ? 0.48 : isDusk ? 0.2 : 0.0;
+      glassMat.emissiveIntensity = isNight ? 0.5 : isDusk ? 0.22 : 0.05;
       if (inUndergroundRange) {
         const t = performance.now() * 0.004;
         cellarLight.intensity = 13.5 + Math.sin(t * 2.3) * 1.1 + Math.cos(t * 5.1) * 0.5;

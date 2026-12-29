@@ -16,19 +16,19 @@ function buildRoadRibbon(road, textures) {
   const halfW = road.width * 0.5;
   const shoulderW = halfW + 1.35;
 
-  // Elevation offset by road priority so major asphalt roads cleanly top gravel/trail joins
+  // Flush road deck elevation so roads, driveways, and building front steps share one seamless ground plane!
   const layerLift =
     road.type === 'highway'
-      ? 0.24
+      ? 0.095
       : road.type === 'asphalt'
-      ? 0.21
+      ? 0.08
       : road.type === 'gravel'
-      ? 0.17
-      : 0.14;
+      ? 0.06
+      : 0.045;
 
   // 5 cross-section vertices per slice: left-skirt, left-edge, center-crown, right-edge, right-skirt
   const profileOffsets = [-shoulderW, -halfW, 0, halfW, shoulderW];
-  const profileHeights = [-0.26, layerLift - 0.03, layerLift, layerLift - 0.03, -0.26];
+  const profileHeights = [-0.22, layerLift - 0.02, layerLift, layerLift - 0.02, -0.22];
   const profileUVs = [0.0, 0.12, 0.5, 0.88, 1.0];
 
   const cols = profileOffsets.length;
@@ -155,27 +155,75 @@ function buildJunctionPads(group, textures) {
 
   for (const j of junctions) {
     const jr = j.r * 1.18;
-    const geo = new THREE.CylinderGeometry(jr, jr + 1.2, 0.35, 16);
+    const geo = new THREE.CylinderGeometry(jr, jr + 1.1, 0.22, 16);
     const mesh = new THREE.Mesh(geo, j.type === 'asphalt' ? asphaltPadMat : gravelPadMat);
     const y = getTerrainHeight(j.x, j.z);
-    mesh.position.set(j.x, y + (j.type === 'asphalt' ? 0.05 : 0.01), j.z);
+    mesh.position.set(j.x, y + (j.type === 'asphalt' ? -0.025 : -0.045), j.z);
     mesh.receiveShadow = true;
     group.add(mesh);
   }
 }
 
+function createStreetLampConeTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 128);
+  g.addColorStop(0.0, 'rgba(255, 218, 150, 0.20)');
+  g.addColorStop(0.28, 'rgba(255, 202, 124, 0.08)');
+  g.addColorStop(0.68, 'rgba(255, 188, 108, 0.02)');
+  g.addColorStop(1.0, 'rgba(255, 180, 96, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createStreetLampPoolTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  g.addColorStop(0.0, 'rgba(255, 210, 132, 0.46)');
+  g.addColorStop(0.38, 'rgba(255, 190, 104, 0.20)');
+  g.addColorStop(0.72, 'rgba(235, 170, 92, 0.06)');
+  g.addColorStop(1.0, 'rgba(235, 170, 92, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /**
- * Builds the iconic FROM weathered wooden utility poles and sagging wires
- * along Main Street, the West Highway, and up toward Colony House.
- * (Also returns streetlamp light emitters for Dusk/Night mode!)
+ * Builds the iconic FROM weathered wooden utility poles, sagging wires, AND
+ * detailed gooseneck / cobra-head street lamps with volumetric fog light cones
+ * and ground light pools along Main Street, West Highway, Central Lane, and Colony Hill.
  */
 function buildPowerLines(roadGroup) {
   const polesRoot = new THREE.Group();
   polesRoot.name = 'UtilityPolesBatched';
 
+  const lampFxGroup = new THREE.Group();
+  lampFxGroup.name = 'StreetLampVolumetricFX';
+  lampFxGroup.userData.dynamic = true;
+
   const poleMat = new THREE.MeshStandardMaterial({
     color: 0x4b3f34,
     roughness: 0.95,
+  });
+  const ironPostMat = new THREE.MeshStandardMaterial({
+    color: 0x2c3338,
+    roughness: 0.52,
+    metalness: 0.72,
+  });
+  const hoodMetalMat = new THREE.MeshStandardMaterial({
+    color: 0x525a60,
+    roughness: 0.42,
+    metalness: 0.78,
   });
   const wireMat = new THREE.LineBasicMaterial({
     color: 0x181a1a,
@@ -183,11 +231,32 @@ function buildPowerLines(roadGroup) {
     opacity: 0.78,
   });
   const bulbMat = new THREE.MeshStandardMaterial({
-    color: 0xffd28a,
-    emissive: 0xffb75e,
-    emissiveIntensity: 0.0,
-    roughness: 0.3,
+    color: 0xffe4ad,
+    emissive: 0xffbe64,
+    emissiveIntensity: 1.6,
+    roughness: 0.2,
   });
+  const coneMat = new THREE.MeshBasicMaterial({
+    map: createStreetLampConeTexture(),
+    transparent: true,
+    opacity: 0.45,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  });
+  coneMat.userData.keepUnlit = true;
+
+  const poolMat = new THREE.MeshBasicMaterial({
+    map: createStreetLampPoolTexture(),
+    transparent: true,
+    opacity: 0.52,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -5,
+    polygonOffsetUnits: -5,
+  });
+  poolMat.userData.keepUnlit = true;
 
   const poleRuns = [
     // Along Main Street (north shoulder)
@@ -221,41 +290,109 @@ function buildPowerLines(roadGroup) {
     ],
   ];
 
-  const poleGeo = new THREE.CylinderGeometry(0.11, 0.16, 8.6, 6);
+  // Dedicated Town Sidewalk Cast-Iron Street Lamps flanking south Main Street, plazas & hills
+  const standaloneStreetLamps = [
+    { x: -83, z: 72.5, yaw: Math.PI },       // Outside Church & Sara's House
+    { x: -58, z: 72.5, yaw: Math.PI },       // Outside Tian-Chen's Diner West
+    { x: -46, z: 72.5, yaw: Math.PI },       // Outside Diner Front Entrance
+    { x: -24, z: 72.5, yaw: Math.PI },       // Outside Matthews House
+    { x: -3.5, z: 72.5, yaw: Math.PI },      // Outside Grand Rapids Bus
+    { x: 22, z: 72.5, yaw: Math.PI },        // Near The Box & Central Crosswalk
+    { x: 38, z: 72.5, yaw: Math.PI },        // Outside Sheriff's Post Office
+    { x: 78, z: 59.0, yaw: -0.25 },          // Outside Gas Station / Tom's Bar
+    { x: 118, z: 86.0, yaw: -Math.PI * 0.5 },// Near Barn Road Turnoff
+    { x: -25.5, z: -126.0, yaw: 0.35 },       // Colony House Front Driveway East (clear of parked truck)
+    { x: -62.0, z: -126.5, yaw: -0.35 },      // Colony House West Porch Path (clear of parked sedan)
+    { x: 95, z: -96.0, yaw: -1.1 },          // Clinic / Schoolhouse Approach
+  ];
+
+  const poleGeo = new THREE.CylinderGeometry(0.11, 0.16, 8.6, 8);
   const crossArmGeo = new THREE.BoxGeometry(1.9, 0.14, 0.14);
-  const lampHeadGeo = new THREE.BoxGeometry(0.55, 0.18, 0.34);
+  const bracketArmGeo = new THREE.CylinderGeometry(0.032, 0.04, 1.35, 6);
+  const lampHoodGeo = new THREE.CylinderGeometry(0.16, 0.34, 0.2, 10);
+  const lampLensGeo = new THREE.SphereGeometry(0.16, 10, 8);
+  const streetPostGeo = new THREE.CylinderGeometry(0.075, 0.13, 6.2, 8);
+  const streetBaseGeo = new THREE.CylinderGeometry(0.19, 0.25, 0.55, 8);
+  const coneGeo = new THREE.CylinderGeometry(0.22, 2.35, 7.0, 16, 1, true);
+  const poolGeo = new THREE.CircleGeometry(6.2, 20);
+  poolGeo.rotateX(-Math.PI / 2);
 
   const streetLampPositions = [];
   const allWireSegmentVerts = [];
   const poleColliders = [];
+
+  const ensureOffRoad = (inX, inZ) => {
+    let x = inX;
+    let z = inZ;
+    if (distanceToNearestRoad(x, z).dist < 1.85) {
+      let bestX = x;
+      let bestZ = z;
+      let bestD = distanceToNearestRoad(x, z).dist;
+      for (let r = 1.5; r <= 10.5 && bestD < 2.25; r += 1.5) {
+        for (let k = 0; k < 8; k++) {
+          const ang = (k / 8) * Math.PI * 2;
+          const tx = x + Math.cos(ang) * r;
+          const tz = z + Math.sin(ang) * r;
+          const d = distanceToNearestRoad(tx, tz).dist;
+          if (d > bestD) {
+            bestD = d;
+            bestX = tx;
+            bestZ = tz;
+          }
+        }
+      }
+      x = bestX;
+      z = bestZ;
+    }
+    return [x, z];
+  };
+
+  const attachLuminaire = (parentGroup, worldX, baseY, worldZ, yaw, mountHeight, reachZ = 1.05) => {
+    const arm = new THREE.Mesh(bracketArmGeo, hoodMetalMat);
+    arm.position.set(0, mountHeight - 0.15, reachZ * 0.5);
+    arm.rotation.x = Math.PI * 0.42;
+    parentGroup.add(arm);
+
+    const hood = new THREE.Mesh(lampHoodGeo, hoodMetalMat);
+    hood.position.set(0, mountHeight + 0.02, reachZ);
+    hood.castShadow = true;
+    parentGroup.add(hood);
+
+    const lens = new THREE.Mesh(lampLensGeo, bulbMat);
+    lens.scale.set(1.0, 0.62, 1.25);
+    lens.position.set(0, mountHeight - 0.09, reachZ);
+    parentGroup.add(lens);
+
+    // Compute world coordinates of the hanging lamp head
+    const wx = worldX + Math.sin(yaw) * reachZ;
+    const wz = worldZ + Math.cos(yaw) * reachZ;
+    const wy = baseY + mountHeight - 0.12;
+    streetLampPositions.push(new THREE.Vector3(wx, wy, wz));
+
+    // Volumetric downward fog light cone
+    const coneH = Math.max(4.5, wy - getTerrainHeight(wx, wz));
+    const cone = new THREE.Mesh(coneGeo, coneMat);
+    cone.scale.set(1, coneH / 7.2, 1);
+    cone.position.set(wx, wy - coneH * 0.5 + 0.05, wz);
+    cone.userData.skipPbrEnhance = true;
+    cone.renderOrder = 4;
+    lampFxGroup.add(cone);
+
+    // Ground road light-pool halo
+    const groundY = getTerrainHeight(wx, wz);
+    const pool = new THREE.Mesh(poolGeo, poolMat);
+    pool.position.set(wx, groundY + 0.11, wz);
+    pool.userData.skipPbrEnhance = true;
+    pool.renderOrder = 3;
+    lampFxGroup.add(pool);
+  };
 
   for (const run of poleRuns) {
     const topLeftPts = [];
     const topRightPts = [];
 
     for (let i = 0; i < run.length; i++) {
-      let [x, z] = run[i];
-      // Guarantee NO utility pole ever stands on ANY asphalt road or intersection!
-      if (distanceToNearestRoad(x, z).dist < 1.8) {
-        let bestX = x;
-        let bestZ = z;
-        let bestD = distanceToNearestRoad(x, z).dist;
-        for (let r = 1.5; r <= 10.5 && bestD < 2.2; r += 1.5) {
-          for (let k = 0; k < 8; k++) {
-            const ang = (k / 8) * Math.PI * 2;
-            const tx = x + Math.cos(ang) * r;
-            const tz = z + Math.sin(ang) * r;
-            const d = distanceToNearestRoad(tx, tz).dist;
-            if (d > bestD) {
-              bestD = d;
-              bestX = tx;
-              bestZ = tz;
-            }
-          }
-        }
-        x = bestX;
-        z = bestZ;
-      }
+      const [x, z] = ensureOffRoad(run[i][0], run[i][1]);
       const y = getTerrainHeight(x, z);
 
       const poleGroup = new THREE.Group();
@@ -264,6 +401,8 @@ function buildPowerLines(roadGroup) {
       const next = run[Math.min(i + 1, run.length - 1)];
       const prev = run[Math.max(i - 1, 0)];
       const angle = Math.atan2(next[0] - prev[0], next[1] - prev[1]);
+      // Aim utility pole streetlamp arm toward nearest road centerline
+      const toRoadYaw = z >= 58 && z <= 68 ? 0 : angle + Math.PI * 0.5;
       poleGroup.rotation.y = angle;
 
       const pole = new THREE.Mesh(poleGeo, poleMat);
@@ -275,11 +414,11 @@ function buildPowerLines(roadGroup) {
       arm.position.y = 8.1;
       poleGroup.add(arm);
 
-      if (i % 2 === 0 && z > -120 && z < 80) {
-        const lamp = new THREE.Mesh(lampHeadGeo, bulbMat);
-        lamp.position.set(0, 7.6, 0.75);
-        poleGroup.add(lamp);
-        streetLampPositions.push(new THREE.Vector3(x, y + 7.4, z));
+      if (z > -155 && z < 95) {
+        const lampHolder = new THREE.Group();
+        lampHolder.rotation.y = toRoadYaw - angle;
+        poleGroup.add(lampHolder);
+        attachLuminaire(lampHolder, x, y, z, toRoadYaw, 7.35, 1.12);
       }
 
       polesRoot.add(poleGroup);
@@ -316,9 +455,33 @@ function buildPowerLines(roadGroup) {
     collectSaggingWires(topRightPts);
   }
 
-  // Merge 60+ pole & crossarm meshes into 2 draw calls!
+  // Add standalone vintage cast-iron sidewalk street lamps
+  for (const sl of standaloneStreetLamps) {
+    const [x, z] = ensureOffRoad(sl.x, sl.z);
+    const y = getTerrainHeight(x, z);
+    const postGroup = new THREE.Group();
+    postGroup.position.set(x, y, z);
+    postGroup.rotation.y = sl.yaw;
+
+    const base = new THREE.Mesh(streetBaseGeo, ironPostMat);
+    base.position.y = 0.25;
+    base.castShadow = true;
+    postGroup.add(base);
+
+    const post = new THREE.Mesh(streetPostGeo, ironPostMat);
+    post.position.y = 3.1;
+    post.castShadow = true;
+    postGroup.add(post);
+
+    attachLuminaire(postGroup, x, y, z, sl.yaw, 6.05, 0.95);
+    polesRoot.add(postGroup);
+    poleColliders.push({ x, z, hx: 0.22, hz: 0.22 });
+  }
+
+  // Merge all pole, iron post & luminaire meshes into minimal batched draw calls!
   batchStaticGroup(polesRoot);
   roadGroup.add(polesRoot);
+  roadGroup.add(lampFxGroup);
 
   if (allWireSegmentVerts.length > 0) {
     const wireGeo = new THREE.BufferGeometry();
@@ -326,7 +489,13 @@ function buildPowerLines(roadGroup) {
     roadGroup.add(new THREE.LineSegments(wireGeo, wireMat));
   }
 
-  return { lampBulbMaterial: bulbMat, streetLampPositions, colliders: poleColliders };
+  return {
+    lampBulbMaterial: bulbMat,
+    lampConeMaterial: coneMat,
+    lampPoolMaterial: poolMat,
+    streetLampPositions,
+    colliders: poleColliders,
+  };
 }
 
 export function buildRoadNetwork(textures) {

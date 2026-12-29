@@ -177,10 +177,10 @@ export function buildExactBarn(lm, baseY, textures) {
   const bucketMat = new THREE.MeshStandardMaterial({ color: 0x9ea5a8, roughness: 0.45, metalness: 0.65 });
   const whitePlasticMat = new THREE.MeshStandardMaterial({ color: 0xdeddd5, roughness: 0.55 });
   const warmWinMat = new THREE.MeshStandardMaterial({
-    color: 0xd8e0dc,
-    emissive: 0xffe4b8,
-    emissiveIntensity: 0.55,
-    roughness: 0.25,
+    color: 0xd6dad4,
+    emissive: 0xffcf88,
+    emissiveIntensity: 0.35,
+    roughness: 0.22,
   });
   const lanternMat = new THREE.MeshStandardMaterial({
     color: 0xffe09c,
@@ -607,7 +607,8 @@ export function buildExactBarn(lm, baseY, textures) {
     floorZones,
     doors,
     warmLightAnchor: new THREE.Vector3(frontAnchor.x, baseY + 3.4, frontAnchor.z),
-    update(dt) {
+    update(dt, timeMode = 'day') {
+      warmWinMat.emissiveIntensity = timeMode === 'night' ? 1.1 : timeMode === 'dusk' ? 0.68 : 0.24;
       for (let i = 0; i < doors.length; i++) {
         doors[i].update?.(dt);
       }

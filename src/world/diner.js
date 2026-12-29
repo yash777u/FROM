@@ -435,6 +435,10 @@ export function buildExactDiner(lm, baseY, _textures) {
             mat.transparent = true;
             mat.depthWrite = false;
             mat.side = THREE.DoubleSide;
+            if (mat.name === 'Mat_Glass') {
+              mat.color.setHex(0x2c3134);
+              mat.opacity = 0.34;
+            }
           }
           if (GLOW_MAT_NAMES.has(mat.name)) {
             anyGlow = true;
@@ -536,7 +540,7 @@ export function buildExactDiner(lm, baseY, _textures) {
         matRefs.Mat_Ceiling.emissiveIntensity = isNight ? 0.72 : isDusk ? 0.3 : 0.0;
       }
       if (matRefs.Mat_Glass) {
-        matRefs.Mat_Glass.emissiveIntensity = isNight ? 0.42 : isDusk ? 0.18 : 0.0;
+        matRefs.Mat_Glass.emissiveIntensity = isNight ? 0.45 : isDusk ? 0.2 : 0.04;
       }
     },
   };

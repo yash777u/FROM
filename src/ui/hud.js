@@ -207,6 +207,8 @@ export class TownHUD {
     npcs = null,
     story = null,
     introCutscene = null,
+    initialVisualSettings = null,
+    onVisualSettingsChange = null,
     onQualityChange,
   }) {
     this.controller = controller;
@@ -218,6 +220,15 @@ export class TownHUD {
     this.story = story;
     this.introCutscene = introCutscene;
     this.onQualityChange = onQualityChange;
+    this.onVisualSettingsChange = onVisualSettingsChange;
+    this.visualSettings = {
+      colorGrade: 'netflix',
+      shading: 'medium',
+      hdResources: true,
+      bloom: true,
+      grain: true,
+      ...(initialVisualSettings || {}),
+    };
 
     this.hudTop = document.getElementById('hud-top');
     this.hudToolbar = document.getElementById('hud-toolbar');
@@ -263,6 +274,16 @@ export class TownHUD {
     this.fpsFrames = 0;
     this.fpsAccum = 0;
     this.hudThrottle = 0;
+    this._lastText = {
+      zone: '',
+      coords: '',
+      clock: '',
+      mobClock: '',
+      clockColor: '',
+      chapter: '',
+      objective: '',
+      compass: '',
+    };
 
     // Pre-cache static base maps once!
     this.minimapCache = createStaticMapLayer(this.minimapCanvas.width, false);
@@ -791,6 +812,51 @@ export class TownHUD {
     };
     setPerspBtn?.addEventListener('click', () => this.controller.togglePerspective());
 
+    // Visuals, Colour Grading, Shading & HD/SD Resource Settings
+    const syncVisualChips = () => {
+      const vs = this.visualSettings;
+      document.querySelectorAll('[data-grade]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.grade === vs.colorGrade);
+      });
+      document.querySelectorAll('[data-shading]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.shading === vs.shading);
+      });
+      document.querySelectorAll('[data-resources]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.resources === (vs.hdResources ? 'hd' : 'sd'));
+      });
+      const bloomBtn = document.getElementById('set-bloom-btn');
+      if (bloomBtn) {
+        bloomBtn.textContent = vs.bloom ? 'On' : 'Off';
+        bloomBtn.classList.toggle('active', vs.bloom);
+      }
+      const grainBtn = document.getElementById('set-grain-btn');
+      if (grainBtn) {
+        grainBtn.textContent = vs.grain ? 'On' : 'Off';
+        grainBtn.classList.toggle('active', vs.grain);
+      }
+    };
+    const updateVisual = (patch) => {
+      this.visualSettings = { ...this.visualSettings, ...patch };
+      syncVisualChips();
+      this.onVisualSettingsChange?.(this.visualSettings);
+    };
+    document.querySelectorAll('[data-grade]').forEach((btn) => {
+      btn.addEventListener('click', () => updateVisual({ colorGrade: btn.dataset.grade }));
+    });
+    document.querySelectorAll('[data-shading]').forEach((btn) => {
+      btn.addEventListener('click', () => updateVisual({ shading: btn.dataset.shading }));
+    });
+    document.querySelectorAll('[data-resources]').forEach((btn) => {
+      btn.addEventListener('click', () => updateVisual({ hdResources: btn.dataset.resources === 'hd' }));
+    });
+    document.getElementById('set-bloom-btn')?.addEventListener('click', () => {
+      updateVisual({ bloom: !this.visualSettings.bloom });
+    });
+    document.getElementById('set-grain-btn')?.addEventListener('click', () => {
+      updateVisual({ grain: !this.visualSettings.grain });
+    });
+    syncVisualChips();
+
     // Clean single Developer Mode master switch (one button turns ALL dev tools & overlays ON/OFF)
     const devModeBtn = document.getElementById('set-devmode-btn');
     const devDrawer = document.getElementById('dev-settings-drawer');
@@ -966,30 +1032,47 @@ export class TownHUD {
         }
       }
 
+      let zoneText = 'Central Town Meadow';
       if (nearest && minD < 34) {
-        this.zoneNameEl.textContent = nearest.name;
+        zoneText = nearest.name;
       } else if (pos.z < -60) {
-        this.zoneNameEl.textContent = 'Fennerty Crescent · Colony Hill';
+        zoneText = 'Fennerty Crescent · Colony Hill';
       } else if (pos.z > 32 && pos.z < 115 && Math.abs(pos.x) < 115) {
-        this.zoneNameEl.textContent = 'Burnett Drive · Main Street';
+        zoneText = 'Burnett Drive · Main Street';
       } else if (Math.hypot(pos.x, pos.z) > 170) {
-        this.zoneNameEl.textContent = 'Surrounding Forest Rim';
-      } else {
-        this.zoneNameEl.textContent = 'Central Town Meadow';
+        zoneText = 'Surrounding Forest Rim';
+      }
+      if (zoneText !== this._lastText.zone) {
+        this._lastText.zone = zoneText;
+        this.zoneNameEl.textContent = zoneText;
       }
 
-      this.zoneCoordsEl.textContent = `X ${Math.round(pos.x)} · Y ${Math.round(
-        camera.position.y
-      )} · Z ${Math.round(pos.z)}`;
+      const coordText = `X ${Math.round(pos.x)} · Y ${Math.round(camera.position.y)} · Z ${Math.round(pos.z)}`;
+      if (coordText !== this._lastText.coords) {
+        this._lastText.coords = coordText;
+        this.zoneCoordsEl.textContent = coordText;
+      }
 
       // Update Fixed Day/Night Survival Clock & Live Objective
       const clk = this.atmosphere?.getClockState?.();
       if (clk && this.clockChipEl) {
-        this.clockChipEl.textContent = `DAY ${clk.day} · ${clk.timeStr} · ${clk.phaseLabel}`;
-        this.clockChipEl.style.color = clk.isNight ? '#ff8b7e' : clk.isDusk ? '#ffd07a' : '#f0cf78';
+        const clkText = `DAY ${clk.day} · ${clk.timeStr} · ${clk.phaseLabel}`;
+        const clkColor = clk.isNight ? '#ff8b7e' : clk.isDusk ? '#ffd07a' : '#f0cf78';
+        if (clkText !== this._lastText.clock) {
+          this._lastText.clock = clkText;
+          this.clockChipEl.textContent = clkText;
+        }
+        if (clkColor !== this._lastText.clockColor) {
+          this._lastText.clockColor = clkColor;
+          this.clockChipEl.style.color = clkColor;
+          if (this.mobileClockChipEl) this.mobileClockChipEl.style.color = clkColor;
+        }
         if (this.mobileClockChipEl) {
-          this.mobileClockChipEl.textContent = `D${clk.day} ${clk.timeStr}`;
-          this.mobileClockChipEl.style.color = clk.isNight ? '#ff8b7e' : clk.isDusk ? '#ffd07a' : '#f0cf78';
+          const mClkText = `D${clk.day} ${clk.timeStr}`;
+          if (mClkText !== this._lastText.mobClock) {
+            this._lastText.mobClock = mClkText;
+            this.mobileClockChipEl.textContent = mClkText;
+          }
         }
         if (clk.mode !== this._lastClockMode) {
           this._lastClockMode = clk.mode;
@@ -1003,26 +1086,32 @@ export class TownHUD {
       }
       if (this.objectiveEl) {
         const storyState = this.story?.getHUDState?.();
-        if (this.objectiveChapterEl && storyState?.chapterLabel) {
+        if (this.objectiveChapterEl && storyState?.chapterLabel && storyState.chapterLabel !== this._lastText.chapter) {
+          this._lastText.chapter = storyState.chapterLabel;
           this.objectiveChapterEl.textContent = storyState.chapterLabel;
         }
         const carrying = this.talismans?.carriedCount ?? 0;
         const indoors = this.controller._isIndoors?.(pos.x, pos.z);
         const inProtectedCar = !!this.controller.seatedVehicle?.vehicleGroup?.userData?.hasCarTalisman;
+        let objText = '';
         if (clk?.isNight && !inProtectedCar && !indoors) {
-          this.objectiveEl.textContent = `DANGER: Night Creatures are hunting! Get indoors or into a Talisman car!`;
+          objText = `DANGER: Night Creatures are hunting! Get indoors or into a Talisman car!`;
         } else if (clk?.isDusk && !inProtectedCar && !indoors) {
-          this.objectiveEl.textContent = `Dusk (${clk.timeStr}): Creatures awaken at 19:30 — head to shelter now!`;
+          objText = `Dusk (${clk.timeStr}): Creatures awaken at 19:30 — head to shelter now!`;
         } else if (storyState?.objectiveText) {
-          this.objectiveEl.textContent = storyState.objectiveText;
+          objText = storyState.objectiveText;
         } else if (clk?.isNight) {
-          this.objectiveEl.textContent = inProtectedCar
+          objText = inProtectedCar
             ? `Night ${clk.day}: Talisman protects your car — stay inside until 06:00 dawn.`
             : `Night ${clk.day}: Hold inside shelter until 06:00 dawn.`;
         } else if (carrying === 0) {
-          this.objectiveEl.textContent = `Day ${clk?.day ?? 1}: Talk to Sheriff Boyd or townspeople, and find a Talisman before dusk.`;
+          objText = `Day ${clk?.day ?? 1}: Talk to Sheriff Boyd or townspeople, and find a Talisman before dusk.`;
         } else {
-          this.objectiveEl.textContent = `Day ${clk?.day ?? 1}: Carrying ${carrying} Talisman${carrying > 1 ? 's' : ''}. Explore Town, Clinic, or Caves — shelter by 19:30!`;
+          objText = `Day ${clk?.day ?? 1}: Carrying ${carrying} Talisman${carrying > 1 ? 's' : ''}. Explore Town, Clinic, or Caves — shelter by 19:30!`;
+        }
+        if (objText !== this._lastText.objective) {
+          this._lastText.objective = objText;
+          this.objectiveEl.textContent = objText;
         }
       }
 
@@ -1031,10 +1120,14 @@ export class TownHUD {
       const idx = Math.round(deg / 45) % 8;
       const prev = dirs[(idx + 7) % 8];
       const next = dirs[(idx + 1) % 8];
-      this.compassEl.textContent = `${prev} · · · ${dirs[idx]} ${String(Math.round(deg)).padStart(
+      const compText = `${prev} · · · ${dirs[idx]} ${String(Math.round(deg)).padStart(
         3,
         '0'
       )}° · · · ${next}`;
+      if (compText !== this._lastText.compass) {
+        this._lastText.compass = compText;
+        this.compassEl.textContent = compText;
+      }
 
       const storyTarget = this.story?.getMapTarget?.() || null;
 

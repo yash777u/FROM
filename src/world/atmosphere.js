@@ -1,81 +1,84 @@
 import * as THREE from 'three';
+import { getTerrainHeight } from './terrain.js';
 
 const PRESETS = {
+  // Netflix prestige balanced dynamic range: rich teal/slate shadows, controlled highlights,
+  // warm practical lights, NO washed-out noon glare or crushed pitch-black night!
   sunny: {
-    skyTop: new THREE.Color('#2b73b8'),
-    skyHorizon: new THREE.Color('#b4daf5'),
-    skyBottom: new THREE.Color('#5a7254'),
-    fogColor: new THREE.Color('#bfd8ea'),
-    fogDensity: 0.00075,
-    sunColor: new THREE.Color('#fff6e0'),
-    sunIntensity: 2.35,
-    sunPos: new THREE.Vector3(120, 175, 80),
-    hemiSky: new THREE.Color('#d2ebff'),
-    hemiGround: new THREE.Color('#526342'),
-    hemiIntensity: 1.15,
-    windowEmissive: 0.02,
-    signEmissive: 0.12,
-    lampEmissive: 0.0,
-    pointLightIntensity: 0.0,
-    exposure: 1.12,
-    mistOpacity: 0.05,
+    skyTop: new THREE.Color('#2c4f73'),
+    skyHorizon: new THREE.Color('#8ea8b8'),
+    skyBottom: new THREE.Color('#3b4e40'),
+    fogColor: new THREE.Color('#8fa5b3'),
+    fogDensity: 0.0024,
+    sunColor: new THREE.Color('#ffe8c4'),
+    sunIntensity: 1.48,
+    sunPos: new THREE.Vector3(124, 152, 86),
+    hemiSky: new THREE.Color('#a7c2d4'),
+    hemiGround: new THREE.Color('#3d4c37'),
+    hemiIntensity: 0.94,
+    windowEmissive: 0.12,
+    signEmissive: 0.36,
+    lampEmissive: 0.55,
+    pointLightIntensity: 9.0,
+    exposure: 0.98,
+    mistOpacity: 0.2,
   },
   day: {
-    skyTop: new THREE.Color('#5a6d76'),
-    skyHorizon: new THREE.Color('#9ea9a5'),
-    skyBottom: new THREE.Color('#475248'),
-    fogColor: new THREE.Color('#8e9a95'),
-    fogDensity: 0.0028,
-    sunColor: new THREE.Color('#e6ebe2'),
-    sunIntensity: 1.75,
-    sunPos: new THREE.Vector3(110, 145, 75),
-    hemiSky: new THREE.Color('#b6c4c2'),
-    hemiGround: new THREE.Color('#3c4435'),
-    hemiIntensity: 0.95,
-    windowEmissive: 0.08,
-    signEmissive: 0.22,
-    lampEmissive: 0.05,
-    pointLightIntensity: 0.0,
-    exposure: 1.05,
-    mistOpacity: 0.26,
+    skyTop: new THREE.Color('#2e4457'),
+    skyHorizon: new THREE.Color('#738794'),
+    skyBottom: new THREE.Color('#2d3934'),
+    fogColor: new THREE.Color('#687c8a'),
+    fogDensity: 0.004,
+    sunColor: new THREE.Color('#d2e0ea'),
+    sunIntensity: 1.22,
+    sunPos: new THREE.Vector3(114, 134, 78),
+    hemiSky: new THREE.Color('#92aab9'),
+    hemiGround: new THREE.Color('#313d34'),
+    hemiIntensity: 0.92,
+    windowEmissive: 0.28,
+    signEmissive: 0.9,
+    lampEmissive: 1.45,
+    pointLightIntensity: 20.0,
+    exposure: 0.99,
+    mistOpacity: 0.28,
   },
   dusk: {
-    skyTop: new THREE.Color('#202636'),
-    skyHorizon: new THREE.Color('#b8744e'),
-    skyBottom: new THREE.Color('#272226'),
-    fogColor: new THREE.Color('#5c4b4c'),
-    fogDensity: 0.0042,
-    sunColor: new THREE.Color('#ff9d5c'),
-    sunIntensity: 1.55,
-    sunPos: new THREE.Vector3(-190, 42, 95),
-    hemiSky: new THREE.Color('#8e6e72'),
-    hemiGround: new THREE.Color('#262420'),
-    hemiIntensity: 0.65,
-    windowEmissive: 1.55,
-    signEmissive: 1.7,
-    lampEmissive: 1.6,
-    pointLightIntensity: 24.0,
-    exposure: 1.02,
-    mistOpacity: 0.22,
+    skyTop: new THREE.Color('#142438'),
+    skyHorizon: new THREE.Color('#7d5952'),
+    skyBottom: new THREE.Color('#1a1d24'),
+    fogColor: new THREE.Color('#38485a'),
+    fogDensity: 0.0048,
+    sunColor: new THREE.Color('#f49b5e'),
+    sunIntensity: 1.26,
+    sunPos: new THREE.Vector3(-190, 42, 92),
+    hemiSky: new THREE.Color('#717288'),
+    hemiGround: new THREE.Color('#242726'),
+    hemiIntensity: 0.78,
+    windowEmissive: 1.85,
+    signEmissive: 1.9,
+    lampEmissive: 2.15,
+    pointLightIntensity: 32.0,
+    exposure: 1.0,
+    mistOpacity: 0.3,
   },
   night: {
-    skyTop: new THREE.Color('#060a10'),
-    skyHorizon: new THREE.Color('#131d24'),
-    skyBottom: new THREE.Color('#070b0d'),
-    fogColor: new THREE.Color('#0c1317'),
-    fogDensity: 0.0068,
-    sunColor: new THREE.Color('#7ca0c9'),
-    sunIntensity: 0.42,
-    sunPos: new THREE.Vector3(95, 130, -110),
-    hemiSky: new THREE.Color('#233447'),
-    hemiGround: new THREE.Color('#0c110f'),
-    hemiIntensity: 0.36,
+    skyTop: new THREE.Color('#091421'),
+    skyHorizon: new THREE.Color('#1b2e42'),
+    skyBottom: new THREE.Color('#0c141d'),
+    fogColor: new THREE.Color('#142436'),
+    fogDensity: 0.0058,
+    sunColor: new THREE.Color('#8eb6e3'),
+    sunIntensity: 0.84,
+    sunPos: new THREE.Vector3(98, 132, -106),
+    hemiSky: new THREE.Color('#375372'),
+    hemiGround: new THREE.Color('#141f24'),
+    hemiIntensity: 0.64,
     windowEmissive: 2.35,
-    signEmissive: 2.4,
-    lampEmissive: 2.5,
+    signEmissive: 2.35,
+    lampEmissive: 2.65,
     pointLightIntensity: 42.0,
-    exposure: 0.95,
-    mistOpacity: 0.16,
+    exposure: 1.02,
+    mistOpacity: 0.24,
   },
 };
 
@@ -113,14 +116,15 @@ function createSkyDome() {
           ? mix(uHorizonColor, uTopColor, pow(clamp(h, 0.0, 1.0), 0.52))
           : mix(uHorizonColor, uBottomColor, pow(clamp(-h, 0.0, 1.0), 0.4));
         float sunAmt = max(dot(d, normalize(uSunDir)), 0.0);
-        col += uSunColor * pow(sunAmt, 36.0) * 0.42;
-        col += uSunColor * pow(sunAmt, 6.0) * 0.12;
+        col += uSunColor * pow(sunAmt, 36.0) * 0.38;
+        col += uSunColor * pow(sunAmt, 6.0) * 0.11;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
+  mesh.userData.skipPbrEnhance = true;
   return mesh;
 }
 
@@ -129,10 +133,15 @@ function createSkyDome() {
  */
 function createCrowFlock(count = 16) {
   const group = new THREE.Group();
-  const bodyGeo = new THREE.ConeGeometry(0.18, 0.85, 4);
+  const bodyGeo = new THREE.ConeGeometry(0.18, 0.85, 5);
   bodyGeo.rotateX(Math.PI / 2);
   const wingGeo = new THREE.BoxGeometry(1.15, 0.05, 0.34);
-  const crowMat = new THREE.MeshBasicMaterial({ color: 0x101214 });
+  const crowMat = new THREE.MeshStandardMaterial({
+    name: 'Mat_CrowFeathers',
+    color: 0x16191d,
+    roughness: 0.72,
+    metalness: 0.08,
+  });
 
   const birds = [];
   for (let i = 0; i < count; i++) {
@@ -174,55 +183,127 @@ function createCrowFlock(count = 16) {
   };
 }
 
-/**
- * Drifting eerie forest mist sprites hovering around the town valley.
- */
-function createMistParticles(count = 180) {
-  const positions = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    positions[i * 3] = (Math.random() * 2 - 1) * 230;
-    positions[i * 3 + 1] = 2 + Math.random() * 18;
-    positions[i * 3 + 2] = (Math.random() * 2 - 1) * 230;
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-
+function createBillowingFogSpriteTexture() {
   const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 64;
+  c.width = 128;
+  c.height = 128;
   const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-  g.addColorStop(0, 'rgba(220, 228, 224, 0.28)');
-  g.addColorStop(1, 'rgba(220, 228, 224, 0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 64);
+  ctx.clearRect(0, 0, 128, 128);
 
-  const mat = new THREE.PointsMaterial({
-    map: new THREE.CanvasTexture(c),
-    size: 19,
-    transparent: true,
-    opacity: 0.24,
-    depthWrite: false,
-    blending: THREE.NormalBlending,
-  });
+  const lobes = [
+    [64, 66, 56, 0.24],
+    [48, 62, 40, 0.16],
+    [80, 68, 42, 0.16],
+    [64, 52, 38, 0.14],
+  ];
+  for (const [lx, ly, lr, alpha] of lobes) {
+    const g = ctx.createRadialGradient(lx, ly, 2, lx, ly, lr);
+    g.addColorStop(0.0, `rgba(232, 240, 246, ${alpha})`);
+    g.addColorStop(0.55, `rgba(216, 228, 236, ${alpha * 0.48})`);
+    g.addColorStop(1.0, 'rgba(210, 224, 234, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
-  const points = new THREE.Points(geo, mat);
-  let driftOffset = 0;
+/**
+ * Two-layer camera-wrapping volumetric valley fog system:
+ * 1) Ground-hugging valley fog banks rolling across roads, streetlamp pools & meadows
+ * 2) Mid-canopy forest mist curling among pine treetops
+ */
+function createLayeredValleyFog(quality = 'high') {
+  const group = new THREE.Group();
+  group.name = 'FromvilleLayeredFog';
+  group.userData.skipPbrEnhance = true;
+
+  const tex = createBillowingFogSpriteTexture();
+  const isLow = quality === 'low';
+
+  const makeLayer = (count, radius, minH, maxH, size, baseOpacity, driftSpeed) => {
+    const positions = new Float32Array(count * 3);
+    const relX = new Float32Array(count);
+    const relZ = new Float32Array(count);
+    const relH = new Float32Array(count);
+    const phase = new Float32Array(count);
+
+    for (let i = 0; i < count; i++) {
+      relX[i] = (Math.random() * 2 - 1) * radius;
+      relZ[i] = (Math.random() * 2 - 1) * radius;
+      relH[i] = minH + Math.random() * (maxH - minH);
+      phase[i] = Math.random() * Math.PI * 2;
+      positions[i * 3] = relX[i];
+      positions[i * 3 + 1] = getTerrainHeight(relX[i], relZ[i]) + relH[i];
+      positions[i * 3 + 2] = relZ[i];
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      map: tex,
+      color: 0xc8d6e0,
+      size,
+      transparent: true,
+      opacity: baseOpacity,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+    const points = new THREE.Points(geo, mat);
+    points.frustumCulled = false;
+    points.userData.skipPbrEnhance = true;
+    points.renderOrder = 3;
+    group.add(points);
+
+    return { points, geo, mat, positions, relX, relZ, relH, phase, count, radius, baseOpacity, driftSpeed };
+  };
+
+  const lowBank = makeLayer(isLow ? 85 : 165, 145, 1.5, 5.6, isLow ? 22 : 26, 0.34, 1.45);
+  const canopyMist = makeLayer(isLow ? 70 : 130, 210, 7.5, 22.0, isLow ? 32 : 38, 0.24, 0.85);
+  const tintColor = new THREE.Color();
+  const mistBlendColor = new THREE.Color(0xdbe6f0);
+
   return {
-    points,
-    update(dt) {
-      // Zero-CPU-buffer-upload drift: translate points object instead of re-uploading vertex array!
-      driftOffset = (driftOffset + dt * 1.1) % 80;
-      points.position.x = driftOffset - 40;
+    group,
+    update(dt, elapsed, cameraPos, fogColor, opacityTarget, rainBoost = 0) {
+      tintColor.copy(fogColor).lerp(mistBlendColor, 0.32);
+
+      for (const layer of [lowBank, canopyMist]) {
+        layer.mat.color.copy(tintColor);
+        const targetOp = Math.min(0.62, opacityTarget * (layer === lowBank ? 1.05 : 0.76) + rainBoost * 0.14);
+        layer.mat.opacity += (targetOp - layer.mat.opacity) * Math.min(1, dt * 2.5);
+
+        const cx = cameraPos.x;
+        const cz = cameraPos.z;
+        const R = layer.radius;
+        for (let i = 0; i < layer.count; i++) {
+          layer.relX[i] += dt * layer.driftSpeed;
+          layer.relZ[i] += Math.sin(elapsed * 0.25 + layer.phase[i]) * dt * 0.35;
+          if (layer.relX[i] > R) layer.relX[i] -= R * 2;
+          else if (layer.relX[i] < -R) layer.relX[i] += R * 2;
+          if (layer.relZ[i] > R) layer.relZ[i] -= R * 2;
+          else if (layer.relZ[i] < -R) layer.relZ[i] += R * 2;
+
+          const wx = cx + layer.relX[i];
+          const wz = cz + layer.relZ[i];
+          const wy = getTerrainHeight(wx, wz) + layer.relH[i] + Math.sin(elapsed * 0.4 + layer.phase[i]) * 0.45;
+          layer.positions[i * 3] = wx;
+          layer.positions[i * 3 + 1] = wy;
+          layer.positions[i * 3 + 2] = wz;
+        }
+        layer.geo.attributes.position.needsUpdate = true;
+      }
     },
   };
 }
 
 /**
  * Procedural Web Audio soundscape:
- * - Nova Scotia pine wind & valley drone (ambient SFX)
- * - Haunting FROM-style dark minor waltz-ballad background theme (3/4 plucked acoustic + eerie cello pad)
- *   with independent Music ON/OFF control in Settings!
+ * - Nova Scotia pine wind, valley drone & occasional rain patter (ambient SFX)
+ * - Background theme music with independent Music ON/OFF control in Settings
  */
 export class AmbientSoundscape {
   constructor() {
@@ -362,7 +443,6 @@ export class AmbientSoundscape {
       const p = el.play();
       if (p && typeof p.then === 'function') {
         p.then(() => this._clearAutoplayUnlock()).catch(() => {
-          // Browser blocked unmuted autoplay before first gesture — unlock on very first click/tap/key!
           if (!this._unlockBound && typeof window !== 'undefined') {
             this._unlockBound = () => tryPlay();
             window.addEventListener('pointerdown', this._unlockBound, { passive: true });
@@ -393,65 +473,35 @@ export class AmbientSoundscape {
 }
 
 /**
- * Manages Sky, Fog, Sun/Moon Directional Shadows, Warm Town Night Lights, Crows, and Mist.
+ * Manages Sky, Layered Valley Fog,
+ * Directional Sun/Moon Shadows, Street Lamps, and Blue Building Windows.
  */
 export function createAtmosphere(
   scene,
   renderer,
-  { windowMat, signGlowMats, lampBulbMaterial, warmLightAnchors, virtualLights = [], quality = 'high' }
+  {
+    windowMat,
+    blueWindowSet = null,
+    signGlowMats = [],
+    lampBulbMaterial,
+    lampConeMaterial = null,
+    lampPoolMaterial = null,
+    streetLampPositions = [],
+    warmLightAnchors = [],
+    virtualLights = [],
+    roadMaterials = [],
+    soundscape = null,
+    quality = 'high',
+  }
 ) {
   const sky = createSkyDome();
   scene.add(sky);
 
-  const fog = new THREE.FogExp2(PRESETS.day.fogColor.getHex(), PRESETS.day.fogDensity);
-  scene.fog = fog;
-
-  const hemi = new THREE.HemisphereLight(
-    PRESETS.day.hemiSky,
-    PRESETS.day.hemiGround,
-    PRESETS.day.hemiIntensity
-  );
-  scene.add(hemi);
-
-  const sun = new THREE.DirectionalLight(PRESETS.day.sunColor, PRESETS.day.sunIntensity);
-  sun.position.copy(PRESETS.day.sunPos);
-  sun.castShadow = true;
-  const shadowSize = quality === 'low' ? 1024 : 2048;
-  sun.shadow.mapSize.set(shadowSize, shadowSize);
-  sun.shadow.camera.near = 10;
-  sun.shadow.camera.far = 420;
-  const d = quality === 'low' ? 54 : 68; // Tight camera-following shadow frustum for sharp shadows + fast mobile shadow pass!
-  sun.shadow.camera.left = -d;
-  sun.shadow.camera.right = d;
-  sun.shadow.camera.top = d;
-  sun.shadow.camera.bottom = -d;
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.035;
-  scene.add(sun);
-  scene.add(sun.target);
-
-  // CONSTANT-SIZE PointLight pool (2 on mobile, 3 on desktop) kept visible=true ALWAYS
-  // so NUM_POINT_LIGHTS never changes and Three.js NEVER stalls recompiling GLSL shaders!
-  const poolSize = quality === 'low' ? 2 : 3;
-  const townLights = [];
-  for (let i = 0; i < poolSize; i++) {
-    const pl = new THREE.PointLight(0xffb45c, 0, 36, 1.8);
-    pl.visible = true;
-    scene.add(pl);
-    townLights.push(pl);
-  }
-  const warmAnchorColor = new THREE.Color(0xffb45c);
-
-  const crows = createCrowFlock(quality === 'low' ? 10 : 18);
-  scene.add(crows.group);
-
-  const mist = createMistParticles(quality === 'low' ? 90 : 180);
-  scene.add(mist.points);
-
-  // Fixed 24-hour Day/Night Survival Clock (6 real minutes = 1 full 24h cycle)
+  // Start at 16:36 (gloomy late-afternoon Nova Scotia MIST approaching DUSK: safe from Night
+  // Creatures on arrival while fog, street lamps, blue glowing windows & occasional rain shine!)
   const CYCLE_DURATION_SEC = 360;
   let dayCount = 1;
-  let timeHours = 8.5; // Starts at 08:30 AM Day 1 (Daylight)
+  let timeHours = 16.6;
   let autoCycle = true;
 
   function phaseForHour(h) {
@@ -477,6 +527,62 @@ export function createAtmosphere(
 
   let currentMode = phaseForHour(timeHours);
   const initPreset = PRESETS[currentMode] || PRESETS.day;
+
+  const fog = new THREE.FogExp2(initPreset.fogColor.getHex(), initPreset.fogDensity);
+  scene.fog = fog;
+
+  const hemi = new THREE.HemisphereLight(
+    initPreset.hemiSky,
+    initPreset.hemiGround,
+    initPreset.hemiIntensity
+  );
+  scene.add(hemi);
+
+  const sun = new THREE.DirectionalLight(initPreset.sunColor, initPreset.sunIntensity);
+  sun.position.copy(initPreset.sunPos);
+  sun.castShadow = true;
+  const shadowSize = quality === 'low' ? 1024 : 2048;
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
+  sun.shadow.camera.near = 10;
+  sun.shadow.camera.far = 420;
+  const d = quality === 'low' ? 54 : 68;
+  sun.shadow.camera.left = -d;
+  sun.shadow.camera.right = d;
+  sun.shadow.camera.top = d;
+  sun.shadow.camera.bottom = -d;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.035;
+  scene.add(sun);
+  scene.add(sun.target);
+
+  // CONSTANT-SIZE PointLight pool (4 on mobile, 6 on desktop) kept visible=true ALWAYS
+  // so NUM_POINT_LIGHTS never changes and Three.js NEVER stalls recompiling GLSL shaders!
+  const poolSize = quality === 'low' ? 4 : 6;
+  const townLights = [];
+  for (let i = 0; i < poolSize; i++) {
+    const pl = new THREE.PointLight(0xffc26e, 0, 34, 1.75);
+    pl.visible = true;
+    scene.add(pl);
+    townLights.push(pl);
+  }
+  const streetLampColor = new THREE.Color(0xffc26e);
+  const warmWindowSpillColor = new THREE.Color(0xffb85e);
+
+  const crows = createCrowFlock(quality === 'low' ? 10 : 18);
+  scene.add(crows.group);
+
+  const layeredFog = createLayeredValleyFog(quality);
+  scene.add(layeredFog.group);
+
+  // Set clean dry road material baseline once (no per-frame wetness updates)
+  for (let i = 0; i < roadMaterials.length; i++) {
+    const rm = roadMaterials[i];
+    if (!rm) continue;
+    rm.roughness = 0.88;
+    rm.metalness = 0.03;
+    rm.envMapIntensity = 0.78;
+  }
+
   const current = {
     skyTop: initPreset.skyTop.clone(),
     skyHorizon: initPreset.skyHorizon.clone(),
@@ -494,6 +600,7 @@ export function createAtmosphere(
     lampEmissive: initPreset.lampEmissive,
     pointLightIntensity: initPreset.pointLightIntensity,
     exposure: initPreset.exposure,
+    mistOpacity: initPreset.mistOpacity,
   };
 
   function setTimeMode(mode, syncClock = true) {
@@ -501,7 +608,7 @@ export function createAtmosphere(
       currentMode = mode;
       if (syncClock) {
         if (mode === 'sunny') timeHours = 10.0;
-        else if (mode === 'day') timeHours = 15.0;
+        else if (mode === 'day') timeHours = 15.5;
         else if (mode === 'dusk') timeHours = 18.25;
         else if (mode === 'night') timeHours = 22.0;
       }
@@ -539,6 +646,9 @@ export function createAtmosphere(
     }
   }
 
+  const bestScores = new Float64Array(poolSize);
+  const bestPicks = new Array(poolSize);
+
   function update(dt, elapsed, cameraPos, isAerial = false, pauseClock = false) {
     if (autoCycle && !pauseClock) {
       timeHours += (dt / CYCLE_DURATION_SEC) * 24;
@@ -548,8 +658,9 @@ export function createAtmosphere(
       }
       currentMode = phaseForHour(timeHours);
     }
+
     const target = PRESETS[currentMode];
-    const k = Math.min(1, dt * 3.2);
+    const k = Math.min(1, dt * 3.0);
 
     current.skyTop.lerp(target.skyTop, k);
     current.skyHorizon.lerp(target.skyHorizon, k);
@@ -567,21 +678,24 @@ export function createAtmosphere(
     current.lampEmissive += (target.lampEmissive - current.lampEmissive) * k;
     current.pointLightIntensity += (target.pointLightIntensity - current.pointLightIntensity) * k;
     current.exposure += (target.exposure - current.exposure) * k;
+    current.mistOpacity += ((target.mistOpacity ?? 0.3) - current.mistOpacity) * k;
+
+    fog.color.copy(current.fogColor);
+    fog.density = current.fogDensity;
 
     sky.position.copy(cameraPos);
     sky.material.uniforms.uTopColor.value.copy(current.skyTop);
-    sky.material.uniforms.uHorizonColor.value.copy(current.skyHorizon);
+    sky.material.uniforms.uHorizonColor.value.copy(current.fogColor);
     sky.material.uniforms.uBottomColor.value.copy(current.skyBottom);
     sky.material.uniforms.uSunDir.value.copy(current.sunPos).normalize();
     sky.material.uniforms.uSunColor.value.copy(current.sunColor);
 
-    fog.color.copy(current.fogColor);
-    fog.density = current.fogDensity;
-    if (mist.points.material && target.mistOpacity !== undefined) {
-      mist.points.material.opacity += (target.mistOpacity - mist.points.material.opacity) * k;
+    if (scene.environment) {
+      scene.environmentIntensity =
+        currentMode === 'night' ? 0.38 : currentMode === 'dusk' ? 0.56 : 0.72;
     }
 
-    // Follow camera with texel-snapped directional shadow frustum for razor-sharp close shadows!
+    // Follow camera with texel-snapped directional shadow frustum
     const frustumHalf = isAerial ? 175 : quality === 'low' ? 54 : 68;
     if (sun.shadow.camera.right !== frustumHalf) {
       sun.shadow.camera.left = -frustumHalf;
@@ -594,11 +708,7 @@ export function createAtmosphere(
     const focusX = isAerial ? 0 : Math.round(cameraPos.x / snap) * snap;
     const focusZ = isAerial ? 0 : Math.round(cameraPos.z / snap) * snap;
     sun.target.position.set(focusX, 0, focusZ);
-    sun.position.set(
-      focusX + current.sunPos.x,
-      current.sunPos.y,
-      focusZ + current.sunPos.z
-    );
+    sun.position.set(focusX + current.sunPos.x, current.sunPos.y, focusZ + current.sunPos.z);
     sun.color.copy(current.sunColor);
     sun.intensity = current.sunIntensity;
 
@@ -608,8 +718,22 @@ export function createAtmosphere(
 
     renderer.toneMappingExposure = current.exposure;
 
+    // Warm Natural Window Emissive + Street Lamp Bulb, Fog-Cone & Road-Pool Brightness
     if (windowMat) windowMat.emissiveIntensity = current.windowEmissive;
-    if (lampBulbMaterial) lampBulbMaterial.emissiveIntensity = current.lampEmissive;
+
+    const lampBoost = current.lampEmissive;
+    if (lampBulbMaterial) lampBulbMaterial.emissiveIntensity = lampBoost;
+    if (lampConeMaterial) {
+      const coneAlpha = Math.min(0.62, Math.max(0.0, (lampBoost - 0.3) * 0.24));
+      lampConeMaterial.opacity = coneAlpha;
+      lampConeMaterial.visible = coneAlpha > 0.015;
+    }
+    if (lampPoolMaterial) {
+      const poolAlpha = Math.min(0.72, Math.max(0.0, (lampBoost - 0.25) * 0.28));
+      lampPoolMaterial.opacity = poolAlpha;
+      lampPoolMaterial.visible = poolAlpha > 0.015;
+    }
+
     for (let i = 0; i < signGlowMats.length; i++) {
       const flicker =
         currentMode === 'night' && i === 1
@@ -618,10 +742,12 @@ export function createAtmosphere(
       signGlowMats[i].emissiveIntensity = current.signEmissive * flicker;
     }
 
-    // Unified Fixed-Pool Light Scheduler: combines ALL interior virtualLights + exterior warmLightAnchors
-    // into just 2 (mobile) or 3 (desktop) always-visible PointLights -> ZERO shader recompiles & 5x faster Night FPS!
-    const bestScores = [72 * 72, 72 * 72, 72 * 72];
-    const bestPicks = [null, null, null];
+    // Unified Fixed-Pool Light Scheduler: combines interior virtualLights, Street Lamps, and
+    // Blue-Window building exterior spill lights into `poolSize` always-visible PointLights!
+    for (let i = 0; i < poolSize; i++) {
+      bestScores[i] = 88 * 88;
+      bestPicks[i] = null;
+    }
 
     const considerCandidate = (score, pos, color, intensity, distance, decay) => {
       if (score >= bestScores[poolSize - 1]) return;
@@ -635,7 +761,7 @@ export function createAtmosphere(
       bestPicks[slot] = { pos, color, intensity, distance, decay };
     };
 
-    // 1. Active building interior/neon virtual lights (prioritized slightly so rooms light up immediately!)
+    // 1. Active building interior/neon virtual lights (highest priority when player is inside/right at door)
     for (let i = 0; i < virtualLights.length; i++) {
       const v = virtualLights[i];
       if (!v.light.visible || v.light.intensity < 0.15) continue;
@@ -643,24 +769,36 @@ export function createAtmosphere(
       const dy = v.worldPos.y - cameraPos.y;
       const dz = v.worldPos.z - cameraPos.z;
       const dSq = dx * dx + dy * dy + dz * dz;
-      considerCandidate(
-        dSq * 0.45,
-        v.worldPos,
-        v.light.color,
-        v.light.intensity,
-        v.light.distance || 20,
-        v.light.decay || 1.6
-      );
+      if (dSq < 26 * 26) {
+        considerCandidate(
+          dSq * 0.42,
+          v.worldPos,
+          v.light.color,
+          v.light.intensity,
+          v.light.distance || 20,
+          v.light.decay || 1.6
+        );
+      }
     }
 
-    // 2. Exterior dusk/night landmark warm anchors
-    if (current.pointLightIntensity >= 0.35) {
+    const extLightPower = current.pointLightIntensity;
+    if (extLightPower >= 1.0) {
+      // 2. Street Lamps along Main Street, Highway, Central Lane & Colony Hill
+      for (let i = 0; i < streetLampPositions.length; i++) {
+        const lp = streetLampPositions[i];
+        const dx = lp.x - cameraPos.x;
+        const dz = lp.z - cameraPos.z;
+        const dSq = dx * dx + dz * dz;
+        considerCandidate(dSq * 0.78, lp, streetLampColor, extLightPower * 0.95, 34, 1.75);
+      }
+
+      // 3. Warm Window / Porch Exterior Facade Spill Anchors
       for (let i = 0; i < warmLightAnchors.length; i++) {
         const a = warmLightAnchors[i];
         const dx = a.x - cameraPos.x;
         const dz = a.z - cameraPos.z;
         const dSq = dx * dx + dz * dz;
-        considerCandidate(dSq, a, warmAnchorColor, current.pointLightIntensity, 36, 1.8);
+        considerCandidate(dSq * 0.95, a, warmWindowSpillColor, extLightPower * 0.72, 30, 1.8);
       }
     }
 
@@ -679,16 +817,15 @@ export function createAtmosphere(
     }
 
     crows.update(elapsed);
-    mist.update(dt);
+    layeredFog.update(dt, elapsed, cameraPos, current.fogColor, current.mistOpacity, 0);
   }
 
   function skipToDawn() {
     if (timeHours >= 13.5 || timeHours < 6.0) {
       if (timeHours >= 13.5) dayCount += 1;
-      timeHours = 6.25; // 06:15 AM Daylight
+      timeHours = 6.25;
       currentMode = phaseForHour(timeHours);
     } else {
-      // If sleeping in the morning, rest briefly (+2 hours)
       timeHours += 2.0;
       currentMode = phaseForHour(timeHours);
     }
@@ -696,12 +833,16 @@ export function createAtmosphere(
   }
 
   return {
+    sunLight: sun,
+    hemiLight: hemi,
     setTimeMode,
     setAutoCycle,
     isAutoCycle: () => autoCycle,
     getClockState,
     skipToDawn,
     setShadowQuality,
+    setWeatherMode: () => {},
+    getWeatherState: () => ({ mode: 'clear', isRaining: false, rainIntensity: 0, wetness: 0 }),
     update,
     getTimeMode: () => currentMode,
   };

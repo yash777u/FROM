@@ -231,9 +231,11 @@ async function setViewport(cdp, { width, height, mobile }) {
     deviceScaleFactor: mobile ? 2 : 1,
     mobile,
   });
-  await cdp.send('Emulation.setTouchEmulationEnabled', {
-    enabled: mobile,
-    maxTouchPoints: mobile ? 5 : 0,
+  await cdp.send('Emulation.setTouchEmulationEnabled', mobile ? {
+    enabled: true,
+    maxTouchPoints: 5,
+  } : {
+    enabled: false,
   });
   await cdp.eval(`(() => {
     window.dispatchEvent(new Event('resize'));

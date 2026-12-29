@@ -11,6 +11,7 @@
     "test:e2e": "node tests/e2e-mobile-ui.mjs"
   },
   "dependencies": {
+    "playcanvas": "^2.25.0",
     "three": "^0.174.0"
   },
   "devDependencies": {

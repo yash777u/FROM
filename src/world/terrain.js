@@ -125,30 +125,73 @@ function rawTopographyHeight(x, z) {
   return h;
 }
 
-// Precompute target pad elevations for every landmark so pads are rock-solid & level
-const LANDMARK_PADS = LANDMARKS.map((lm) => ({
-  id: lm.id,
-  x: lm.x,
-  z: lm.z,
-  radius: lm.padRadius,
-  height: rawTopographyHeight(lm.x, lm.z),
-}));
+// Precompute oriented rectangular foundation pads for every landmark so 100% of every
+// building's walls, corners, porches, steps, and driveways sit completely flush with ground level!
+const LANDMARK_PADS = LANDMARKS.map((lm) => {
+  const rotY = lm.rotY || 0;
+  const isLake = lm.kind === 'forest_lake';
+  const extraW = lm.id === 'clinic' ? 6.5 : lm.id === 'barn' ? 8.5 : 3.2;
+  const extraD = lm.id === 'clinic' ? 6.5 : lm.id === 'colony_house' ? 5.2 : 3.6;
+  const flatHX = isLake ? lm.padRadius * 0.55 : (lm.width || 8) * 0.5 + extraW;
+  const flatHZ = isLake ? lm.padRadius * 0.55 : (lm.depth || 8) * 0.5 + extraD;
+  const apron = isLake ? 10.0 : 8.5;
+  return {
+    id: lm.id,
+    x: lm.x,
+    z: lm.z,
+    cos: Math.cos(rotY),
+    sin: Math.sin(rotY),
+    flatHX,
+    flatHZ,
+    apron,
+    boundR: Math.hypot(flatHX + apron, flatHZ + apron),
+    height: rawTopographyHeight(lm.x, lm.z),
+  };
+});
 
 /**
  * Authoritative continuous terrain height query used by terrain mesh, roads,
  * buildings, instanced trees, grass, and player collision.
+ * Guarantees 0.00m height mismatch across every building footprint & entry step!
  */
 export function getTerrainHeight(x, z) {
   let h = rawTopographyHeight(x, z);
 
-  // Smoothly blend terrain toward flat building foundation pads
+  // Order-independent oriented-OBB pad leveling (partition-of-unity blend so neighboring pads never drift!)
+  let sumWeightSq = 0;
+  let sumWeightedH = 0;
+  let maxBlend = 0;
+
   for (let i = 0; i < LANDMARK_PADS.length; i++) {
     const pad = LANDMARK_PADS[i];
-    const d = Math.hypot(x - pad.x, z - pad.z);
-    if (d < pad.radius * 1.45) {
-      const blend = 1 - smoothstep(pad.radius * 0.68, pad.radius * 1.45, d);
-      h = h * (1 - blend) + pad.height * blend;
+    const dx = x - pad.x;
+    const dz = z - pad.z;
+    if (dx * dx + dz * dz >= pad.boundR * pad.boundR) continue;
+
+    const lx = Math.abs(dx * pad.cos - dz * pad.sin);
+    const lz = Math.abs(dx * pad.sin + dz * pad.cos);
+    const ex = Math.max(0, lx - pad.flatHX);
+    const ez = Math.max(0, lz - pad.flatHZ);
+    const dBox = Math.hypot(ex, ez);
+
+    if (dBox <= 1e-4) {
+      // Directly inside the building's foundation/porch pad -> exact flat match!
+      h = pad.height;
+      maxBlend = 0;
+      break;
     }
+    if (dBox < pad.apron) {
+      const w = 1 - smoothstep(0, pad.apron, dBox);
+      const w2 = w * w * (3 - 2 * w);
+      sumWeightSq += w2;
+      sumWeightedH += w2 * pad.height;
+      if (w > maxBlend) maxBlend = w;
+    }
+  }
+
+  if (maxBlend > 0 && sumWeightSq > 0) {
+    const targetPadH = sumWeightedH / sumWeightSq;
+    h = h * (1 - maxBlend) + targetPadH * maxBlend;
   }
 
   // Carve organic natural lake basin for The Brundles Forest Lake (-14, -222)
@@ -163,7 +206,7 @@ export function getTerrainHeight(x, z) {
 
 export function getLandmarkBaseHeight(id) {
   const pad = LANDMARK_PADS.find((p) => p.id === id);
-  return pad ? pad.height : 0.6;
+  return pad ? getTerrainHeight(pad.x, pad.z) : 0.6;
 }
 
 /**
@@ -185,7 +228,7 @@ export function getClearingFactor(x, z) {
  * Builds the vertex-colored Nova Scotia valley terrain mesh.
  */
 export function buildTerrain(textures, quality = 'high') {
-  const segments = quality === 'low' ? 168 : 230;
+  const segments = quality === 'low' ? 196 : 276;
   const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segments, segments);
   geo.rotateX(-Math.PI / 2);
 

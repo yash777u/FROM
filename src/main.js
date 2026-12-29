@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { buildTownVehicles } from './world/vehicles.js';
 import { PlayerCharacter } from './world/playerCharacter.js';
+import { preloadCharacterKit } from './world/characterModels.js';
+import { preloadVehicleKit } from './world/vehicles.js';
 import { createTownTextures } from './world/textures.js';
 import { buildTerrain } from './world/terrain.js';
 import { buildRoadNetwork } from './world/roads.js';
@@ -18,6 +20,12 @@ import { WeaponManager } from './world/weapons.js';
 import { StoryManager } from './world/storyManager.js';
 import { TheBoxManager } from './world/theBox.js';
 import { buildUndergroundNetwork } from './world/undergroundTunnels.js';
+import {
+  createFromvilleEnvironment,
+  enhanceSceneMaterialsAndShading,
+} from './world/pbrShaderSystem.js';
+import { createPostProcessing } from './world/postprocessing.js';
+import { createPlayCanvasEngineBridge } from './engine/playcanvasEngine.js';
 import { PlayerController } from './controls/playerController.js';
 import { TownHUD, toggleFullscreenMode } from './ui/hud.js';
 
@@ -34,12 +42,12 @@ const soundscape = new AmbientSoundscape();
 soundscape.startMusicOnLoad();
 
 const isMobile =
-  'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 820;
+  'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 920;
 
 if (deviceHint) {
   deviceHint.textContent = isMobile
-    ? 'Mobile Touch Mode detected · Virtual thumbstick + drag look + pinch zoom'
-    : 'Desktop Mode detected · WASD move · Drag or double-click look · 1/2/3 camera · M map';
+    ? 'PlayCanvas v2 Clustered + Three.js Engine · Mobile Touch Mode · Thumbstick + drag look'
+    : 'PlayCanvas v2 Clustered + Three.js Engine · WASD move · Drag/dblclick look · 1/2/3 cam · M map';
 }
 
 function setProgress(pct, label) {
@@ -47,21 +55,22 @@ function setProgress(pct, label) {
   loadingStatus.textContent = label;
 }
 
-// Renderer configured with hardware MSAA on BOTH Mobile & Desktop (fast on tile GPUs now that draw calls are batched!)
-const renderer = new THREE.WebGLRenderer({
-  canvas,
-  antialias: true,
-  powerPreference: 'high-performance',
-  stencil: false,
-});
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
-// On mobile, update shadow map every 2nd frame (30Hz shadows, 60Hz camera) -> cuts shadow GPU cost in half!
-renderer.shadowMap.autoUpdate = !isMobile;
-renderer.shadowMap.needsUpdate = true;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
-renderer.outputColorSpace = THREE.SRGBColorSpace;
+// Hybrid Engine-on-Engine state:
+// PlayCanvas v2.25 owns #game-canvas for Clustered Lighting + CameraFrame HDR Post-FX,
+// while Three.js runs the procedural/GLB scene graph, spatial collisions & gameplay simulation!
+const rendererProxy = {
+  toneMappingExposure: 1.05,
+  shadowMap: {
+    enabled: true,
+    type: isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap,
+    autoUpdate: false,
+    needsUpdate: false,
+  },
+};
+
+let pcEngine = null;
+let fallbackRenderer = null;
+let postprocessing = null;
 
 let currentQualityMode = 'auto'; // 'auto' | 'high' | 'low'
 const nativeDpr = window.devicePixelRatio || 1;
@@ -76,13 +85,16 @@ const applyPixelRatio = (qualityMode = currentQualityMode, customDpr = null) => 
   } else if (qualityMode === 'low') {
     activeDpr = Math.min(nativeDpr, 1.1);
   } else {
-    // Crisp HD default on mobile (1.5x + MSAA) & desktop (2.0x)
     activeDpr = Math.min(nativeDpr, isMobile ? 1.5 : 2.0);
   }
-  renderer.setPixelRatio(activeDpr);
-  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  if (pcEngine) {
+    pcEngine.setSize(window.innerWidth, window.innerHeight, activeDpr);
+  } else if (fallbackRenderer) {
+    fallbackRenderer.setPixelRatio(activeDpr);
+    fallbackRenderer.setSize(window.innerWidth, window.innerHeight, false);
+    postprocessing?.setSize(window.innerWidth, window.innerHeight, activeDpr);
+  }
 };
-applyPixelRatio('auto');
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(
@@ -96,6 +108,28 @@ const camera = new THREE.PerspectiveCamera(
 async function initWorld() {
   const initialQuality = isMobile ? 'low' : 'high';
   const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
+
+  setProgress(8, 'Booting PlayCanvas v2.25 Clustered HDR Engine…');
+  await nextFrame();
+  try {
+    pcEngine = await createPlayCanvasEngineBridge(canvas, { isMobile });
+  } catch (pcErr) {
+    console.warn('PlayCanvas init failed, falling back to Three.js WebGLRenderer:', pcErr);
+    fallbackRenderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+      stencil: false,
+    });
+    fallbackRenderer.shadowMap.enabled = true;
+    fallbackRenderer.shadowMap.type = isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    fallbackRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+    fallbackRenderer.outputColorSpace = THREE.SRGBColorSpace;
+    scene.environment = createFromvilleEnvironment(fallbackRenderer);
+    scene.environmentIntensity = 0.72;
+    postprocessing = createPostProcessing(fallbackRenderer, scene, camera, { isMobile });
+  }
+  applyPixelRatio('auto');
 
   setProgress(18, 'Synthesizing Nova Scotia textures…');
   await nextFrame();
@@ -111,11 +145,14 @@ async function initWorld() {
   const roadNet = buildRoadNetwork(textures);
   scene.add(roadNet.group);
 
+  setProgress(72, 'Loading sculpted vehicle & character kits…');
+  await Promise.allSettled([preloadVehicleKit(), preloadCharacterKit()]);
+
   setProgress(76, 'Constructing 24 canonical town landmarks…');
   await nextFrame();
   const landmarks = buildTownLandmarks(textures);
   if (landmarks.readyPromises?.length) {
-    setProgress(82, 'Loading high-detail Blender assets…');
+    setProgress(82, 'Loading high-detail Blender buildings…');
     await Promise.allSettled(landmarks.readyPromises);
   }
   scene.add(landmarks.group);
@@ -149,14 +186,23 @@ async function initWorld() {
   scene.add(foliage.group);
   landmarks.colliders.push(...roadNet.colliders, ...foliage.colliders);
 
-  setProgress(97, 'Initializing sky, valley mist & dual controls…');
+  setProgress(97, 'Applying universal PBR textures, shading & valley atmosphere…');
   await nextFrame();
-  const atmosphere = createAtmosphere(scene, renderer, {
+  const blueWindowSet = new Set([landmarks.windowMat]);
+  const initialAudit = enhanceSceneMaterialsAndShading(scene, { blueWindowSet });
+
+  const atmosphere = createAtmosphere(scene, fallbackRenderer || rendererProxy, {
     windowMat: landmarks.windowMat,
+    blueWindowSet,
     signGlowMats: landmarks.signGlowMats,
     lampBulbMaterial: roadNet.lampBulbMaterial,
+    lampConeMaterial: roadNet.lampConeMaterial,
+    lampPoolMaterial: roadNet.lampPoolMaterial,
+    streetLampPositions: roadNet.streetLampPositions,
     warmLightAnchors: landmarks.warmLightAnchors,
     virtualLights,
+    roadMaterials: initialAudit.roadMaterials,
+    soundscape,
     quality: initialQuality,
   });
 
@@ -280,6 +326,21 @@ async function initWorld() {
     story.onGameStart();
   });
 
+  // Final project-wide pass after underground tunnels, The Box, player, NPCs, monsters, weapons,
+  // talismans, corpses, and cutscene meshes are attached so 100% of models have base color, texture & shading!
+  const materialAudit = enhanceSceneMaterialsAndShading(scene, { blueWindowSet });
+
+  if (pcEngine) {
+    setProgress(99, 'Bridging world into PlayCanvas Clustered Lighting & CameraFrame…');
+    await nextFrame();
+    pcEngine.scanAndBridgeScene(scene);
+    pcEngine.registerWorldClusteredLights({
+      streetLampPositions: roadNet.streetLampPositions,
+      virtualLights,
+    });
+    pcEngine.setQuality(initialQuality);
+  }
+
   const deathScreen = document.getElementById('death-screen');
   const deathCauseEl = document.getElementById('death-cause');
   const respawnBtn = document.getElementById('btn-respawn');
@@ -317,6 +378,39 @@ async function initWorld() {
     controller.respawnPlayer();
   });
 
+  // Load & apply saved visual, shading & HD/SD resource preferences
+  const defaultVisualSettings = {
+    colorGrade: 'netflix',
+    shading: isMobile ? 'medium' : 'high',
+    hdResources: true,
+    bloom: true,
+    grain: true,
+  };
+  let visualSettings = { ...defaultVisualSettings };
+  try {
+    const raw = localStorage.getItem('from_visual_settings');
+    if (raw) visualSettings = { ...defaultVisualSettings, ...JSON.parse(raw) };
+  } catch {}
+
+  const applyVisualSettings = (next) => {
+    visualSettings = { ...visualSettings, ...next };
+    try {
+      localStorage.setItem('from_visual_settings', JSON.stringify(visualSettings));
+    } catch {}
+    const qMode = !visualSettings.hdResources ? 'low' : visualSettings.shading === 'high' ? 'high' : 'auto';
+    applyPixelRatio(qMode);
+    if (fallbackRenderer) {
+      fallbackRenderer.shadowMap.enabled = visualSettings.shading !== 'off';
+      fallbackRenderer.shadowMap.type =
+        visualSettings.shading === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+      fallbackRenderer.shadowMap.needsUpdate = true;
+    }
+    atmosphere.setShadowQuality(visualSettings.shading === 'high' && visualSettings.hdResources ? 'high' : 'low');
+    pcEngine?.setVisualSettings?.(visualSettings);
+    postprocessing?.setVisualSettings?.(visualSettings);
+  };
+  applyVisualSettings(visualSettings);
+
   hud = new TownHUD({
     controller,
     atmosphere,
@@ -326,16 +420,24 @@ async function initWorld() {
     npcs,
     story,
     introCutscene,
+    initialVisualSettings: visualSettings,
+    onVisualSettingsChange: applyVisualSettings,
     onQualityChange: (mode) => {
       const effective = mode === 'auto' ? (isMobile ? 'low' : 'high') : mode;
-      renderer.shadowMap.type =
-        mode === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+      if (fallbackRenderer) {
+        fallbackRenderer.shadowMap.type =
+          mode === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+      }
       applyPixelRatio(mode);
       atmosphere.setShadowQuality(effective);
+      pcEngine?.setQuality(effective);
     },
   });
 
-  setProgress(100, `Layer 1 Ready · ${foliage.treeCount.toLocaleString()} conifers · 24 landmarks`);
+  setProgress(
+    100,
+    `Ready · PlayCanvas v2 Clustered + Three.js · ${foliage.treeCount.toLocaleString()} conifers · 24 landmarks`
+  );
   enterBtn.classList.remove('hidden');
   enterFsBtn?.classList.remove('hidden');
 
@@ -358,6 +460,11 @@ async function initWorld() {
     underground,
     introCutscene,
     story,
+    playcanvas: pcEngine,
+    postprocessing,
+    materialAudit,
+    streetLampCount: roadNet.streetLampPositions.length,
+    windowMaterialCount: blueWindowSet.size,
   };
 
   const startTown = () => {
@@ -375,43 +482,63 @@ async function initWorld() {
     startTown();
   });
 
-  // Handle window resize & mobile orientation changes
+  // Handle window resize & mobile orientation changes (rAF-debounced & preserves manual quality mode!)
+  let resizeRaf = 0;
+  let lastResizeW = window.innerWidth;
+  let lastResizeH = window.innerHeight;
   window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.fov = window.innerWidth < window.innerHeight ? 70 : 60;
-    camera.updateProjectionMatrix();
-    applyPixelRatio('auto');
+    if (resizeRaf) return;
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      if (w === lastResizeW && h === lastResizeH) return;
+      lastResizeW = w;
+      lastResizeH = h;
+      camera.aspect = w / h;
+      camera.fov = w < h ? 70 : 60;
+      camera.updateProjectionMatrix();
+      applyPixelRatio(currentQualityMode);
+    });
   });
 
-  // Main render loop with smooth Automatic Dynamic Resolution Scaling (DRS) in 'auto' mode
+  // Unified Engine-on-Engine Frame Step: Three.js runs world/physics/AI simulation,
+  // then PlayCanvas v2.25 executes GPU Clustered Lighting & CameraFrame HDR Post-FX!
   const clock = new THREE.Clock();
   let elapsed = 0;
   let drsFrames = 0;
   let drsAccum = 0;
+  let drsCooldown = 1.5;
   let frameCount = 0;
+  let lastStepDt = 0.016;
 
-  function animate() {
-    requestAnimationFrame(animate);
-    const rawDt = clock.getDelta();
+  function stepSimulation(rawDt) {
     const dt = Math.min(rawDt, 0.05);
+    lastStepDt = dt;
     elapsed += dt;
     frameCount++;
 
-    // Adaptive Dynamic Resolution Scaler (keeps 45-60 FPS on phones without sacrificing crispness unless needed!)
-    if (controller.active && currentQualityMode === 'auto' && rawDt < 0.25) {
-      drsFrames++;
-      drsAccum += rawDt;
-      if (drsAccum >= 1.1) {
-        const avgFps = drsFrames / drsAccum;
-        const maxAuto = Math.min(nativeDpr, isMobile ? 1.55 : 2.0);
-        const minAuto = Math.min(nativeDpr, 1.05);
-        if (avgFps < 43 && activeDpr > minAuto + 0.04) {
-          applyPixelRatio('auto', Math.max(minAuto, activeDpr - 0.16));
-        } else if (avgFps > 56 && activeDpr < maxAuto - 0.04) {
-          applyPixelRatio('auto', Math.min(maxAuto, activeDpr + 0.1));
+    // Adaptive Dynamic Resolution Scaler with hysteresis & cooldown (eliminates shimmer/rebuild spikes!)
+    if (controller.active && currentQualityMode === 'auto' && rawDt > 0 && rawDt < 0.2) {
+      if (drsCooldown > 0) {
+        drsCooldown -= rawDt;
+      } else {
+        drsFrames++;
+        drsAccum += rawDt;
+        if (drsAccum >= 1.8) {
+          const avgFps = drsFrames / drsAccum;
+          const maxAuto = Math.min(nativeDpr, isMobile ? 1.5 : 2.0);
+          const minAuto = Math.min(nativeDpr, isMobile ? 0.95 : 1.05);
+          if (avgFps < 40 && activeDpr > minAuto + 0.05) {
+            applyPixelRatio('auto', Math.max(minAuto, Number((activeDpr - 0.15).toFixed(2))));
+            drsCooldown = 2.6;
+          } else if (avgFps > 57 && activeDpr < maxAuto - 0.05) {
+            applyPixelRatio('auto', Math.min(maxAuto, Number((activeDpr + 0.1).toFixed(2))));
+            drsCooldown = 3.2;
+          }
+          drsFrames = 0;
+          drsAccum = 0;
         }
-        drsFrames = 0;
-        drsAccum = 0;
       }
     }
 
@@ -432,8 +559,8 @@ async function initWorld() {
         camera.far = targetFar;
         camera.updateProjectionMatrix();
       }
-      if (frameCount % 2 === 0) {
-        renderer.shadowMap.needsUpdate = true;
+      if (fallbackRenderer && frameCount % 2 === 0) {
+        fallbackRenderer.shadowMap.needsUpdate = true;
       }
     }
 
@@ -472,10 +599,31 @@ async function initWorld() {
       controller.mode === 'aerial',
       !controller.active || introCutscene.active
     );
-    renderer.render(scene, camera);
+    camera.updateMatrixWorld(true);
   }
 
-  animate();
+  if (pcEngine) {
+    pcEngine.app.on('update', (rawDt) => {
+      stepSimulation(rawDt);
+      pcEngine.syncFromThree({
+        threeScene: scene,
+        threeCamera: camera,
+        atmosphere,
+        sunThreeLight: atmosphere.sunLight,
+        hemiThreeLight: atmosphere.hemiLight,
+        dt: lastStepDt,
+        elapsed,
+      });
+    });
+    pcEngine.app.start();
+  } else {
+    function fallbackAnimate() {
+      requestAnimationFrame(fallbackAnimate);
+      stepSimulation(clock.getDelta());
+      postprocessing.render(elapsed);
+    }
+    fallbackAnimate();
+  }
 }
 
 initWorld().catch((err) => {
